@@ -2,17 +2,11 @@
  * Configuración de la pestaña "Variables Comparadas" del Tablero comparativo SGP
  * (componente sgp-comparativa).
  *
- * Cada sección corresponde a una subpestaña y define las variables a mostrar.
- * El origen de cada variable es uno de:
- *  - `eficiencias`: se calcula a partir de `GET /api/eficiencias/resumen/{dane}` para el año dado.
- *  - `ejemplo`: valores provisionales [vigencia anterior, vigencia] por entidad (1 y 2),
- *    mostrados como "dato preliminar" mientras se depura la información.
- *
- * Cuando el área funcional entregue la lista depurada de variables, basta con ajustar
- * este archivo (ver docs/plan-sgp-comparativa-variables-comparadas.md).
+ * Las variables llegan en el bloque `variables` de `GET sgp/ficha_comparativa_entidad`,
+ * agrupadas por clave (`generales`, `salud_salud_publica`, `agua_potable_gestion_metas`, ...).
+ * Este archivo define cómo se reparten esos grupos en las subpestañas, el nombre de cada
+ * subgrupo y cómo formatear cada variable según su unidad.
  */
-
-import { ResumenMunicipioEficiencia } from '../services/sicodis-api.service';
 
 export type SeccionVariablesId = 'generales' | 'educacion' | 'salud' | 'agua' | 'proposito' | 'asignaciones';
 
@@ -20,21 +14,19 @@ export type SeccionVariablesId = 'generales' | 'educacion' | 'salud' | 'agua' | 
  * - entero: separador de miles, sin decimales
  * - decimal: dos decimales
  * - porcentaje: el valor ya viene en puntos porcentuales (26.67 → "26,67 %")
- * - indice: cuatro decimales
- * - moneda: pesos sin decimales
- * - texto: se muestra tal cual, sin variación
+ * - moneda: pesos sin decimales (la unidad indica si son miles o millones)
+ * - siNo: 1 → "Sí", 0 → "No"
+ * - categoria: número de categoría (Ley 617/00)
  */
-export type FormatoVariable = 'entero' | 'decimal' | 'porcentaje' | 'indice' | 'moneda' | 'texto';
+export type FormatoVariable = 'entero' | 'decimal' | 'porcentaje' | 'moneda' | 'siNo' | 'categoria';
 
-export type ValorVariable = number | string | null;
+export type ValorVariable = number | null;
 
-export interface VariableDefinicion {
-  nombre: string;
-  formato: FormatoVariable;
-  /** Obtiene el valor de la variable para un año de vigencia desde el resumen de Eficiencias */
-  eficiencias?: (data: ResumenMunicipioEficiencia, anio: number) => number | null;
-  /** Valores provisionales: [[anterior, vigencia] entidad 1, [anterior, vigencia] entidad 2] */
-  ejemplo?: [[ValorVariable, ValorVariable], [ValorVariable, ValorVariable]];
+export interface GrupoVariables {
+  /** Clave del grupo en el bloque `variables` del API */
+  clave: string;
+  /** Subtítulo que se muestra dentro de la tabla; sin él, el grupo no lleva encabezado */
+  titulo?: string;
 }
 
 export interface SeccionVariables {
@@ -42,39 +34,30 @@ export interface SeccionVariables {
   label: string;
   titulo: string;
   icono: string;
-  /** La sección aún no tiene variables definidas */
-  enDepuracion?: boolean;
-  variables: VariableDefinicion[];
+  grupos: GrupoVariables[];
 }
 
 /** Fila calculada que se muestra en la tabla comparativa */
 export interface VariableComparada {
+  id: string;
   nombre: string;
   formato: FormatoVariable;
+  unidad: string | null;
+  fuente: string | null;
   anterior: ValorVariable;
   actual: ValorVariable;
   /** Variación porcentual (0.0123 = 1,23 %); null cuando no aplica */
   variacion: number | null;
-  preliminar: boolean;
 }
 
-/** Desfase entre la vigencia SGP y el año de los insumos fiscales (FUT / Ley 617) */
-const REZAGO_FISCAL = 2;
+/** Subgrupo de variables dentro de una sección */
+export interface GrupoVariablesComparadas {
+  titulo?: string;
+  variables: VariableComparada[];
+}
 
-const valorPorAnio = (serie: { anio: number; valor: number | null }[] | undefined, anio: number): number | null =>
-  serie?.find(item => item.anio === anio)?.valor ?? null;
-
-const poblacion = (data: ResumenMunicipioEficiencia, anio: number): number | null =>
-  data.poblacion?.find(item => item.anio === anio)?.poblacion ?? null;
-
-const ingresosTributarios = (data: ResumenMunicipioEficiencia, anio: number): number | null =>
-  valorPorAnio(data.ingresos_tributarios, anio - REZAGO_FISCAL);
-
-const ingresosTributariosPerCapita = (data: ResumenMunicipioEficiencia, anio: number): number | null => {
-  const ingresos = ingresosTributarios(data, anio);
-  const pob = poblacion(data, anio - REZAGO_FISCAL);
-  return ingresos !== null && pob ? ingresos / pob : null;
-};
+/** Valor que el API usa para indicar que no hay dato */
+export const SIN_DATO_VARIABLE = -99999;
 
 const ICON_BASE = 'assets/img/sgp/comparativo';
 
@@ -84,55 +67,37 @@ export const SECCIONES_VARIABLES: SeccionVariables[] = [
     label: 'Variables Generales',
     titulo: 'Variables generales entidad territorial',
     icono: `${ICON_BASE}/generales.png`,
-    variables: [
-      { nombre: 'Población total', formato: 'entero', eficiencias: poblacion },
-      { nombre: 'Población rural', formato: 'entero', ejemplo: [[44000, 45000], [34000, 35000]] },
-      { nombre: 'Población urbana', formato: 'entero', ejemplo: [[104000, 105000], [48000, 50000]] },
-      { nombre: 'NBI', formato: 'porcentaje', eficiencias: (d, anio) => valorPorAnio(d.nbi, anio) },
-      { nombre: 'Categorización Ley 617/00', formato: 'texto', ejemplo: [[4, 4], [5, 5]] },
-      { nombre: 'Área geográfica (km²)', formato: 'decimal', ejemplo: [[1250.5, 1250.5], [850.3, 850.3]] },
-      { nombre: 'Long. ribera río Magdalena (km)', formato: 'decimal', ejemplo: [[35.2, 35.2], [28.7, 28.7]] }
-    ]
+    grupos: [{ clave: 'generales' }]
   },
   {
     id: 'educacion',
     label: 'Educación',
     titulo: 'Variables sector educación',
     icono: `${ICON_BASE}/educacion.png`,
-    variables: [
-      { nombre: 'Entidad Territorial Certificada en Educación (ETC)', formato: 'texto', ejemplo: [['Sí', 'Sí'], ['No', 'No']] },
-      { nombre: 'Matrícula total', formato: 'entero', ejemplo: [[34850, 35420], [18200, 18650]] },
-      { nombre: 'Matrícula oficial', formato: 'entero', ejemplo: [[28500, 28950], [16500, 16850]] },
-      { nombre: 'Deserción escolar', formato: 'porcentaje', ejemplo: [[4.2, 3.8], [4.8, 4.5]] }
-    ]
+    grupos: [{ clave: 'educacion' }]
   },
   {
     id: 'salud',
     label: 'Salud',
     titulo: 'Variables sector salud',
     icono: `${ICON_BASE}/salud.png`,
-    enDepuracion: true,
-    variables: []
+    grupos: [
+      { clave: 'salud_rs_ps_subsidio_oferta', titulo: 'Régimen subsidiado, prestación de servicios y subsidio a la oferta' },
+      { clave: 'salud_salud_publica', titulo: 'Salud pública' }
+    ]
   },
   {
     id: 'agua',
     label: 'Agua Potable',
     titulo: 'Variables sector agua potable',
     icono: `${ICON_BASE}/agua-potable.png`,
-    variables: [
-      { nombre: 'Cobertura de acueducto en área total', formato: 'texto', ejemplo: [['Sí', 'Sí'], ['Sí', 'Sí']] },
-      { nombre: 'Cobertura de alcantarillado en área total', formato: 'entero', ejemplo: [[34850, 35420], [34850, 35420]] },
-      { nombre: 'Uso adecuado recursos', formato: 'entero', ejemplo: [[28500, 28950], [28500, 28950]] },
-      { nombre: 'Subsidios pagados', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Aplicación estratificación socioeconómica', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Planes sectoriales adoptados (PGIRS)', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Tarifa de prestadores directos AAA', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Avance cobertura alcantarillado', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Avance cobertura rural acueducto', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Avance cobertura rural alcantarillado', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Avance cobertura urbana acueducto', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Avance cobertura urbana aseo', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] },
-      { nombre: 'Avance indicador calidad de agua (IRCA)', formato: 'decimal', ejemplo: [[4.2, 3.8], [4.2, 3.8]] }
+    grupos: [
+      { clave: 'agua_potable', titulo: 'Coberturas' },
+      { clave: 'agua_potable_indicador_presupuestal_fiscal', titulo: 'Indicador presupuestal y fiscal' },
+      { clave: 'agua_potable_gestion_sectorial', titulo: 'Gestión sectorial' },
+      { clave: 'agua_potable_gestion_metas', titulo: 'Gestión de metas' },
+      { clave: 'agua_potable_eficiencia_recursos', titulo: 'Eficiencia en el uso de los recursos' },
+      { clave: 'agua_potable_municipios_menor_25000', titulo: 'Municipios con menos de 25.000 habitantes' }
     ]
   },
   {
@@ -140,19 +105,9 @@ export const SECCIONES_VARIABLES: SeccionVariables[] = [
     label: 'Propósito General',
     titulo: 'Variables propósito general',
     icono: `${ICON_BASE}/proposito.png`,
-    variables: [
-      { nombre: 'Reporte oportuno ingresos tributarios en FUT', formato: 'texto', ejemplo: [['Sí', 'Sí'], ['Sí', 'Sí']] },
-      { nombre: 'Ingresos tributarios refrendados', formato: 'moneda', eficiencias: ingresosTributarios },
-      { nombre: 'Ingresos tributarios per cápita', formato: 'moneda', eficiencias: ingresosTributariosPerCapita },
-      { nombre: 'Indicador crecimiento ingresos per cápita (eficiencia fiscal)', formato: 'indice', eficiencias: (d, anio) => valorPorAnio(d.eficiencia_fiscal, anio) },
-      { nombre: 'Indicador de eficiencia administrativa', formato: 'indice', eficiencias: (d, anio) => valorPorAnio(d.eficiencia_administrativa, anio) },
-      { nombre: 'Ingresos corrientes de libre destinación (ICLD)', formato: 'moneda', eficiencias: (d, anio) => valorPorAnio(d.ley_617_icld, anio - REZAGO_FISCAL) },
-      { nombre: 'Gastos de funcionamiento (GF)', formato: 'moneda', eficiencias: (d, anio) => valorPorAnio(d.ley_617_gastos_funcionamiento, anio - REZAGO_FISCAL) },
-      { nombre: 'Razón GF / ICLD (Ley 617/00)', formato: 'indice', eficiencias: (d, anio) => valorPorAnio(d.ley_617_razon, anio - REZAGO_FISCAL) },
-      { nombre: 'Holgura (Ley 617/00)', formato: 'indice', eficiencias: (d, anio) => valorPorAnio(d.ley_617_holgura, anio - REZAGO_FISCAL) },
-      { nombre: 'Cumplimiento límite de gastos de funcionamiento Ley 617/00', formato: 'texto', ejemplo: [['Sí', 'Sí'], ['Sí', 'Sí']] },
-      { nombre: 'Municipio en Ley 550/99 o 617/00 y utiliza recursos del SGP', formato: 'texto', ejemplo: [['No', 'No'], ['No', 'No']] },
-      { nombre: 'Envío actualización SISBÉN', formato: 'texto', ejemplo: [['Sí', 'Sí'], ['Sí', 'Sí']] }
+    grupos: [
+      { clave: 'proposito_general_eficiencia_fiscal', titulo: 'Eficiencia fiscal' },
+      { clave: 'proposito_general_eficiencia_administrativa', titulo: 'Eficiencia administrativa' }
     ]
   },
   {
@@ -160,9 +115,45 @@ export const SECCIONES_VARIABLES: SeccionVariables[] = [
     label: 'Asignaciones Especiales',
     titulo: 'Variables asignaciones especiales',
     icono: `${ICON_BASE}/asignaciones-especiales.png`,
-    variables: [
-      { nombre: 'Población en resguardo indígena', formato: 'texto', ejemplo: [['Sí', 'Sí'], ['No', 'No']] },
-      { nombre: 'Pasivo pensional total', formato: 'moneda', ejemplo: [[34850, 35420], [18200, 18650]] }
-    ]
+    grupos: [{ clave: 'asignaciones_especiales' }]
   }
 ];
+
+/**
+ * Formato por `IdInterno`, para cuando el API no trae la unidad (llega null si la
+ * entidad 1 no tiene dato). Corresponde a las unidades publicadas en la vigencia 2025.
+ */
+const FORMATO_POR_ID: Record<string, FormatoVariable> = {
+  '1.1': 'entero', '1.2': 'entero', '1.3': 'entero', '1.4': 'entero', '1.5': 'porcentaje',
+  '1.6': 'categoria', '1.7': 'decimal', '1.8': 'decimal',
+  '2.1': 'siNo', '2.2': 'entero', '2.3': 'entero', '2.4': 'porcentaje',
+  '3.1': 'siNo', '3.2': 'entero', '3.3': 'porcentaje', '3.4': 'entero', '3.5': 'porcentaje',
+  '4.1': 'porcentaje', '4.2': 'porcentaje',
+  '5.1': 'siNo', '5.2': 'moneda', '5.3': 'moneda', '5.4': 'porcentaje',
+  '5.5': 'siNo', '5.6': 'siNo', '5.7': 'porcentaje', '5.8': 'moneda', '5.9': 'moneda',
+  '5.10': 'porcentaje', '5.11': 'porcentaje', '5.12': 'porcentaje', '5.13': 'siNo',
+  '6.1': 'entero', '6.2': 'moneda'
+};
+
+/** Decodifica entidades HTML que trae el API (p. ej. "Categor&#237;a") y limpia espacios */
+export function limpiarTextoVariable(texto: string | null | undefined): string | null {
+  if (!texto) return null;
+  const limpio = texto
+    .replace(/&#(\d+);/g, (_, codigo) => String.fromCharCode(parseInt(codigo, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, codigo) => String.fromCharCode(parseInt(codigo, 16)))
+    .replace(/&amp;/g, '&')
+    .trim();
+  return limpio || null;
+}
+
+/** Determina el formato a partir de la unidad del API, o del `IdInterno` si no hay unidad */
+export function formatoVariable(unidad: string | null, idInterno: string): FormatoVariable {
+  const u = (unidad ?? '').toLowerCase();
+  if (u.includes('si/no')) return 'siNo';
+  if (u.includes('%')) return 'porcentaje';
+  if (u.includes('pesos')) return 'moneda';
+  if (u.includes('individuos')) return 'entero';
+  if (u.includes('categor')) return 'categoria';
+  if (u.includes('km')) return 'decimal';
+  return FORMATO_POR_ID[idInterno.trim()] ?? 'decimal';
+}

@@ -1,7 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, Renderer2, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, forkJoin, of } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { MatGridListModule } from '@angular/material/grid-list';
 import { ButtonModule } from 'primeng/button';
@@ -14,23 +13,34 @@ import { TableModule } from 'primeng/table';
 import { TreeTableModule } from 'primeng/treetable';
 import { NumberFormatPipe } from '../../utils/numberFormatPipe';
 import { departamentos } from '../../data/departamentos';
-import { SicodisApiService, FichaComparativaEntidad, EficienciasService, ResumenMunicipioEficiencia } from '../../services/sicodis-api.service';
+import { SicodisApiService, FichaComparativaEntidad, VariableFichaComparativa, VariablesFichaComparativa } from '../../services/sicodis-api.service';
 import {
   SECCIONES_VARIABLES,
+  SIN_DATO_VARIABLE,
+  GrupoVariablesComparadas,
   SeccionVariables,
   SeccionVariablesId,
   ValorVariable,
-  VariableComparada
+  VariableComparada,
+  formatoVariable,
+  limpiarTextoVariable
 } from '../../data/sgp-variables-comparadas';
 import { TreeNode } from 'primeng/api';
 import { Chart } from 'chart.js';
 import { Breadcrumb } from 'primeng/breadcrumb';
 import { MenuItem } from 'primeng/api';
 
-/** Entidad territorial con sus variables calculadas por sección */
+/** Entidad territorial con sus variables agrupadas por sección */
 interface EntidadVariables {
   nombre: string;
-  secciones: Record<SeccionVariablesId, VariableComparada[]>;
+  secciones: Record<SeccionVariablesId, GrupoVariablesComparadas[]>;
+}
+
+/** Entidad seleccionada en los filtros, con su número (1 o 2) en el tablero */
+interface EntidadFiltro {
+  numero: 1 | 2;
+  depto: string;
+  municipio: string;
 }
 
 @Component({
@@ -89,7 +99,6 @@ export class SgpComparativaComponent {
   variablesAnio: number | null = null;
   private variablesCargadasKey = '';
   private readonly destroyRef = inject(DestroyRef);
-  private readonly eficienciasService = inject(EficienciasService);
   
   // Lista de años disponibles
   availableYears: any[] = [];
@@ -1045,8 +1054,11 @@ export class SgpComparativaComponent {
     console.log('Municipio 2:', this.townSelected2);
     
     //this.loadFilteredData();
+    // Con las dos entidades, la misma consulta de Recursos trae las variables
     this.loadComparativeDataIfReady();
-    this.loadVariablesComparadas(true);
+    if (!this.variablesVienenConRecursos()) {
+      this.loadVariablesComparadas(true);
+    }
   }
 
   /**
@@ -1243,6 +1255,12 @@ export class SgpComparativaComponent {
       
       // Mostrar indicador de carga
       this.isLoadingComparativeData = true;
+
+      // La respuesta también trae las variables comparadas de las dos entidades
+      const entidadesVariables = this.variablesVienenConRecursos() ? this.getEntidadesVariables() : null;
+      if (entidadesVariables) {
+        this.isLoadingVariables = true;
+      }
       
       this.sicodisApiService.getSgpFichaComparativaEntidad(
         this.selected,
@@ -1250,11 +1268,14 @@ export class SgpComparativaComponent {
         this.townSelected,
         this.departmentSelected2,
         this.townSelected2
-      ).subscribe({
-        next: (data) => {
-          console.log('Datos comparativos cargados:', data);
-          this.fichaComparativaData = data;
+      ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (respuesta) => {
+          console.log('Datos comparativos cargados:', respuesta);
+          this.fichaComparativaData = respuesta.conceptos;
           this.buildComparativeTreeData();
+          if (entidadesVariables) {
+            this.aplicarVariables(respuesta.variables, entidadesVariables);
+          }
           
           // Ocultar indicador de carga
           this.isLoadingComparativeData = false;
@@ -1262,6 +1283,9 @@ export class SgpComparativaComponent {
         error: (error) => {
           console.error('Error cargando datos comparativos:', error);
           this.fichaComparativaData = [];
+          if (entidadesVariables) {
+            this.limpiarVariables();
+          }
           
           // Ocultar indicador de carga incluso en caso de error
           this.isLoadingComparativeData = false;
@@ -1861,9 +1885,9 @@ export class SgpComparativaComponent {
     return this.seccionesVariables.find(s => s.id === this.activeSeccion) ?? this.seccionesVariables[0];
   }
 
-  /** Indica si la sección activa contiene datos preliminares (de ejemplo) */
-  get seccionTienePreliminares(): boolean {
-    return this.entidadesVariables.some(e => e.secciones[this.activeSeccion].some(v => v.preliminar));
+  /** Indica si alguna entidad tiene variables en la sección activa */
+  get seccionTieneVariables(): boolean {
+    return this.entidadesVariables.some(e => e.secciones[this.activeSeccion]?.length > 0);
   }
 
   /** Año de inicio de la vigencia seleccionada ("2025 - 2026" → 2025) */
@@ -1872,53 +1896,69 @@ export class SgpComparativaComponent {
     return match ? parseInt(match[1], 10) : null;
   }
 
-  /** Código DANE de 5 dígitos a partir de los códigos de departamento y municipio del SGP */
-  private getCodigoDane(codigoDepto: string, codigoMunicipio: string): string {
-    return codigoMunicipio.length >= 5
-      ? codigoMunicipio
-      : String(codigoDepto).padStart(2, '0') + codigoMunicipio.padStart(3, '0');
+  /** Entidades seleccionadas (una o dos) para las que se pueden consultar variables */
+  private getEntidadesVariables(): EntidadFiltro[] {
+    const entidades: EntidadFiltro[] = [
+      { numero: 1, depto: this.departmentSelected, municipio: this.townSelected },
+      { numero: 2, depto: this.departmentSelected2, municipio: this.townSelected2 }
+    ];
+    return entidades.filter(e => typeof e.depto === 'string' && e.depto && e.municipio && e.municipio !== '0');
+  }
+
+  /** Las variables llegan con la consulta de Recursos cuando hay dos entidades válidas */
+  private variablesVienenConRecursos(): boolean {
+    return !!(this.selected && this.townSelected && this.townSelected2) && this.getEntidadesVariables().length === 2;
+  }
+
+  private getVariablesKey(entidades: EntidadFiltro[]): string {
+    return `${this.selected}|${entidades.map(e => `${e.numero}:${e.municipio}`).join('|')}`;
+  }
+
+  private limpiarVariables(): void {
+    this.entidadesVariables = [];
+    this.variablesCargadasKey = '';
+    this.isLoadingVariables = false;
   }
 
   /**
-   * Carga las variables comparadas de las entidades seleccionadas (una o dos).
-   * Sin `forzar`, no repite la consulta si los filtros no han cambiado.
+   * Carga las variables comparadas de las entidades seleccionadas (una o dos) desde
+   * `sgp/ficha_comparativa_entidad`. El endpoint exige dos entidades: con una sola se
+   * envía la misma en ambas posiciones. Sin `forzar`, no repite la consulta si los
+   * filtros no han cambiado.
    */
   loadVariablesComparadas(forzar = false): void {
-    const anio = this.getVigenciaAnio();
-    const entidades = [
-      { numero: 1, depto: this.departmentSelected, municipio: this.townSelected },
-      { numero: 2, depto: this.departmentSelected2, municipio: this.townSelected2 }
-    ].filter(e => typeof e.depto === 'string' && e.depto && e.municipio && e.municipio !== '0');
-
-    if (!anio || entidades.length === 0) {
-      this.entidadesVariables = [];
-      this.variablesCargadasKey = '';
+    const entidades = this.getEntidadesVariables();
+    if (!this.selected || entidades.length === 0) {
+      this.limpiarVariables();
       return;
     }
 
-    const codigos = entidades.map(e => this.getCodigoDane(e.depto, e.municipio));
-    const key = `${anio}|${codigos.join('|')}`;
-    if (!forzar && key === this.variablesCargadasKey) return;
+    if (!forzar && this.getVariablesKey(entidades) === this.variablesCargadasKey) return;
 
+    const [primera, segunda = entidades[0]] = entidades;
     this.isLoadingVariables = true;
-    forkJoin(codigos.map(codigo =>
-      this.eficienciasService.getResumenMunicipio(codigo).pipe(
-        catchError(error => {
-          console.warn(`Sin datos de eficiencias para ${codigo}:`, error);
-          return of(null);
-        })
-      )
-    ))
+    this.sicodisApiService.getSgpFichaComparativaEntidad(
+      this.selected, primera.depto, primera.municipio, segunda.depto, segunda.municipio
+    )
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(resumenes => {
-        this.entidadesVariables = entidades.map((entidad, i) => ({
-          nombre: this.getNombreEntidadVariables(entidad.numero),
-          secciones: this.buildSeccionesVariables(resumenes[i], anio, entidad.numero - 1)
-        }));
-        this.variablesCargadasKey = key;
-        this.variablesAnio = anio;
-        this.isLoadingVariables = false;
+      .subscribe({
+        next: respuesta => this.aplicarVariables(respuesta.variables, entidades),
+        error: error => {
+          console.error('Error cargando variables comparadas:', error);
+          this.limpiarVariables();
+        }
       });
+  }
+
+  /** Arma las columnas de la vista con las variables recibidas, en el orden de la consulta */
+  private aplicarVariables(variables: VariablesFichaComparativa, entidades: EntidadFiltro[]): void {
+    this.entidadesVariables = entidades.map((entidad, i) => ({
+      nombre: this.getNombreEntidadVariables(entidad.numero),
+      secciones: this.buildSeccionesVariables(variables, i === 0 ? 1 : 2)
+    }));
+    this.variablesCargadasKey = this.getVariablesKey(entidades);
+    this.variablesAnio = this.getVigenciaAnio();
+    this.isLoadingVariables = false;
   }
 
   /** Nombre "Municipio, Departamento" para el encabezado de la columna */
@@ -1932,43 +1972,60 @@ export class SgpComparativaComponent {
     return departamento && !townId.endsWith('000') ? `${municipio}, ${departamento}` : municipio;
   }
 
+  /**
+   * Reparte los grupos del API en las subpestañas. Los grupos sin variables se omiten.
+   * @param posicion posición de la entidad en la consulta (sufijo _Entidad1 / _Entidad2)
+   */
   private buildSeccionesVariables(
-    resumen: ResumenMunicipioEficiencia | null,
-    anio: number,
-    indiceEntidad: number
-  ): Record<SeccionVariablesId, VariableComparada[]> {
-    const secciones = {} as Record<SeccionVariablesId, VariableComparada[]>;
+    variables: VariablesFichaComparativa,
+    posicion: 1 | 2
+  ): Record<SeccionVariablesId, GrupoVariablesComparadas[]> {
+    const secciones = {} as Record<SeccionVariablesId, GrupoVariablesComparadas[]>;
 
     for (const seccion of this.seccionesVariables) {
-      secciones[seccion.id] = seccion.variables.map(variable => {
-        let anterior: ValorVariable = null;
-        let actual: ValorVariable = null;
-        let preliminar = false;
-
-        if (variable.eficiencias) {
-          if (resumen) {
-            anterior = variable.eficiencias(resumen, anio - 1);
-            actual = variable.eficiencias(resumen, anio);
-          }
-        } else if (variable.ejemplo) {
-          [anterior, actual] = variable.ejemplo[indiceEntidad];
-          preliminar = true;
-        }
-
-        const variacion = typeof anterior === 'number' && typeof actual === 'number' && anterior !== 0
-          ? (actual - anterior) / Math.abs(anterior)
-          : null;
-
-        return { nombre: variable.nombre, formato: variable.formato, anterior, actual, variacion, preliminar };
-      });
+      secciones[seccion.id] = seccion.grupos
+        .map(grupo => ({
+          titulo: grupo.titulo,
+          variables: (variables[grupo.clave] ?? []).map(v => this.toVariableComparada(v, posicion))
+        }))
+        .filter(grupo => grupo.variables.length > 0);
     }
 
     return secciones;
   }
 
+  private toVariableComparada(variable: VariableFichaComparativa, posicion: 1 | 2): VariableComparada {
+    const unidad = limpiarTextoVariable(variable.Unidad);
+    const formato = formatoVariable(unidad, variable.IdInterno ?? '');
+    const anterior = this.valorVariable(posicion === 1 ? variable.ValorPeriodoAnterior_Entidad1 : variable.ValorPeriodoAnterior_Entidad2);
+    const actual = this.valorVariable(posicion === 1 ? variable.ValorPeriodoVigencia_Entidad1 : variable.ValorPeriodoVigencia_Entidad2);
+    const variacionApi = posicion === 1 ? variable.Variacion_Entidad1 : variable.Variacion_Entidad2;
+    const aplicaVariacion = formato !== 'siNo' && formato !== 'categoria' && anterior !== null && actual !== null;
+
+    return {
+      id: variable.IdInterno,
+      nombre: limpiarTextoVariable(variable.DescripcionVariable) ?? variable.IdInterno,
+      formato,
+      unidad,
+      fuente: limpiarTextoVariable(variable.fuente),
+      anterior,
+      actual,
+      variacion: aplicaVariacion && typeof variacionApi === 'number' ? variacionApi : null
+    };
+  }
+
+  /** Convierte el marcador de "sin dato" del API (-99999) en null */
+  private valorVariable(valor: number | null | undefined): ValorVariable {
+    return typeof valor === 'number' && Number.isFinite(valor) && valor !== SIN_DATO_VARIABLE ? valor : null;
+  }
+
+  /** Subtexto bajo el nombre de la variable: unidad y fuente */
+  getDetalleVariable(variable: VariableComparada): string {
+    return [variable.unidad, variable.fuente ? `Fuente: ${variable.fuente}` : null].filter(Boolean).join(' · ');
+  }
+
   formatearValorVariable(valor: ValorVariable, formato: VariableComparada['formato']): string {
-    if (valor === null || valor === undefined || valor === '') return '—';
-    if (typeof valor === 'string' || formato === 'texto') return String(valor);
+    if (valor === null || valor === undefined) return '—';
 
     const numero = (decimales: number) => valor.toLocaleString('es-CO', {
       minimumFractionDigits: decimales,
@@ -1976,17 +2033,19 @@ export class SgpComparativaComponent {
     });
 
     switch (formato) {
+      case 'siNo': return valor === 1 ? 'Sí' : valor === 0 ? 'No' : numero(0);
+      case 'categoria': return numero(0);
       case 'entero': return numero(0);
       case 'decimal': return numero(2);
       case 'porcentaje': return `${numero(2)} %`;
-      case 'indice': return numero(4);
       case 'moneda': return `$ ${numero(0)}`;
-      default: return String(valor);
+      default: return numero(2);
     }
   }
 
   formatearVariacion(variacion: number | null): string {
-    if (variacion === null) return '—';
+    // Sin variación la plantilla ya muestra el guion del semáforo
+    if (variacion === null) return '';
     const texto = (Math.abs(variacion) * 100).toLocaleString('es-CO', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2

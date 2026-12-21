@@ -442,6 +442,36 @@ export interface FichaComparativaEntidad {
   tipo: number;
 }
 
+/**
+ * Variable del bloque `variables` de `sgp/ficha_comparativa_entidad`.
+ * - `-99999` indica que no hay dato.
+ * - `Unidad` y `fuente` llegan null cuando la entidad 1 no tiene dato.
+ * - `Variacion_*` llega como fracción (0.007 = 0,7 %); null cuando no aplica.
+ */
+export interface VariableFichaComparativa {
+  IdInterno: string;
+  CodVariable: string;
+  DescripcionVariable: string;
+  Unidad: string | null;
+  fuente: string | null;
+  ayuda: number;
+  ValorPeriodoAnterior_Entidad1: number | null;
+  ValorPeriodoVigencia_Entidad1: number | null;
+  Variacion_Entidad1: number | null;
+  ValorPeriodoAnterior_Entidad2: number | null;
+  ValorPeriodoVigencia_Entidad2: number | null;
+  Variacion_Entidad2: number | null;
+}
+
+/** Variables agrupadas por clave de grupo (generales, educacion, salud_salud_publica, ...) */
+export type VariablesFichaComparativa = Record<string, VariableFichaComparativa[]>;
+
+/** Respuesta de `sgp/ficha_comparativa_entidad`, separada en conceptos de recursos y variables */
+export interface FichaComparativaRespuesta {
+  conceptos: FichaComparativaEntidad[];
+  variables: VariablesFichaComparativa;
+}
+
 
 // ========== Ficha Municipal SGP (sgp/ficha/{codigoDane}) ==========
 // Valores en pesos llegan en millones; per cápita y promedios en pesos;
@@ -1992,11 +2022,24 @@ getSgrDescargaResumenPbcRecaudoMensual( idvigencia: number
    * @param codigoEntidad1 - Código de la primera entidad
    * @param codigoDepto2 - Código depto de la segunda entidad 
    * @param codigoEntidad2 - Código de la segunda entidad
-   * @returns Observable con la ficha comparativa de las entidades
+   * @returns Observable con los conceptos de recursos y las variables comparadas de las entidades.
+   * El API devuelve un arreglo cuyos elementos son conceptos, salvo uno `{ variables: {...} }`.
    */
-  getSgpFichaComparativaEntidad(idVigencia: number, codigoDepto1: string, codigoEntidad1: string, codigoDepto2: string, codigoEntidad2: string): Observable<FichaComparativaEntidad[]> {
+  getSgpFichaComparativaEntidad(idVigencia: number, codigoDepto1: string, codigoEntidad1: string, codigoDepto2: string, codigoEntidad2: string): Observable<FichaComparativaRespuesta> {
     const url = `${this.baseUrl}/sgp/ficha_comparativa_entidad/${idVigencia}/${codigoDepto1}/${codigoEntidad1}/${codigoDepto2}/${codigoEntidad2}`;
-    return this.http.get<FichaComparativaEntidad[]>(url);
+    return this.http.get<Array<FichaComparativaEntidad | { variables: VariablesFichaComparativa }>>(url).pipe(
+      map(items => {
+        const respuesta: FichaComparativaRespuesta = { conceptos: [], variables: {} };
+        for (const item of items ?? []) {
+          if ('variables' in item) {
+            respuesta.variables = item.variables ?? {};
+          } else if (typeof item?.IdConcepto === 'string') {
+            respuesta.conceptos.push(item);
+          }
+        }
+        return respuesta;
+      })
+    );
   }
 
   /**

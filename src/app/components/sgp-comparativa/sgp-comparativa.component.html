@@ -461,20 +461,19 @@
           <p>Consultando variables de las entidades seleccionadas...</p>
         </div>
 
-        <!-- Section without data yet -->
-        <div class="variables-state" *ngIf="!isLoadingVariables && seccionActiva.enDepuracion">
-          <i class="pi pi-clock" aria-hidden="true"></i>
-          <p><strong>Información en proceso de depuración.</strong></p>
-          <p>Las variables de esta participación estarán disponibles próximamente.</p>
-        </div>
-
         <!-- Not applied yet -->
-        <div class="variables-state" *ngIf="!isLoadingVariables && !seccionActiva.enDepuracion && entidadesVariables.length === 0">
+        <div class="variables-state" *ngIf="!isLoadingVariables && entidadesVariables.length === 0">
           <i class="pi pi-filter" aria-hidden="true"></i>
           <p>Seleccione las entidades y presione <strong>Aplicar</strong> para consultar las variables.</p>
         </div>
 
-        <ng-container *ngIf="!isLoadingVariables && !seccionActiva.enDepuracion && entidadesVariables.length > 0">
+        <!-- Section without published variables -->
+        <div class="variables-state" *ngIf="!isLoadingVariables && entidadesVariables.length > 0 && !seccionTieneVariables">
+          <i class="pi pi-info-circle" aria-hidden="true"></i>
+          <p>No hay variables publicadas para esta participación en la vigencia seleccionada.</p>
+        </div>
+
+        <ng-container *ngIf="!isLoadingVariables && entidadesVariables.length > 0 && seccionTieneVariables">
           <div class="variables-grid" [class.single]="entidadesVariables.length === 1">
             <div class="variables-column" *ngFor="let entidad of entidadesVariables; let i = index"
                  [ngClass]="i === 0 ? 'entidad-1' : 'entidad-2'">
@@ -494,10 +493,14 @@
                       <th scope="col" class="num">Var.</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    <tr *ngFor="let variable of entidad.secciones[activeSeccion]">
+                  <tbody *ngFor="let grupo of entidad.secciones[activeSeccion]">
+                    <tr class="variables-grupo" *ngIf="grupo.titulo">
+                      <th scope="colgroup" colspan="4">{{ grupo.titulo }}</th>
+                    </tr>
+                    <tr *ngFor="let variable of grupo.variables">
                       <td class="variable-nombre">
-                        {{ variable.nombre }}<sup *ngIf="variable.preliminar" class="preliminar-mark" title="Dato preliminar">*</sup>
+                        {{ variable.nombre }}
+                        <small class="variable-detalle" *ngIf="getDetalleVariable(variable) as detalle">{{ detalle }}</small>
                       </td>
                       <td class="num">{{ formatearValorVariable(variable.anterior, variable.formato) }}</td>
                       <td class="num">{{ formatearValorVariable(variable.actual, variable.formato) }}</td>
@@ -532,9 +535,9 @@
       </ng-container>
     </div>
 
-    <div class="shared-table-notes variables-notes" *ngIf="!seccionActiva.enDepuracion && seccionTienePreliminares">
+    <div class="shared-table-notes variables-notes" *ngIf="entidadesVariables.length > 0 && seccionTieneVariables">
       <h4>NOTAS</h4>
-      <p>(*) Dato preliminar en proceso de depuración. Las variables y cifras definitivas se publicarán una vez concluya la revisión de la información.</p>
+      <p>(—) Sin información disponible para la entidad en el periodo. La variación no aplica a variables de tipo Sí/No ni a la categoría.</p>
     </div>
   </div>
 </div>

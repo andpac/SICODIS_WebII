@@ -270,8 +270,19 @@
       vertical-align: middle;
     }
 
-    tbody tr:last-child td {
+    tbody:last-of-type tr:last-child td {
       border-bottom: none;
+    }
+
+    // Subgrupo dentro de la sección (p. ej. "Salud pública")
+    .variables-grupo th {
+      background: #f1f5f9;
+      color: var(--vc-title);
+      font-size: 0.72rem;
+      letter-spacing: 0.02em;
+      padding: 0.45rem 0.75rem;
+      border-bottom: 1px solid var(--vc-border);
+      white-space: normal;
     }
 
     tbody tr:nth-child(even) td {
@@ -288,10 +299,11 @@
       min-width: 9rem;
     }
 
-    .preliminar-mark {
-      color: #b45309;
-      font-weight: 700;
-      margin-left: 0.1rem;
+    .variable-detalle {
+      display: block;
+      margin-top: 0.15rem;
+      font-size: 0.72rem;
+      color: #64748b;
     }
   }
 

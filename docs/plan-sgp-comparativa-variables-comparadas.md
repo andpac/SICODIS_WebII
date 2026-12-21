@@ -90,3 +90,15 @@ Variables que salen de Eficiencias, con la vigencia `V` seleccionada:
 1. Lista definitiva de variables por subpestaña, después de la depuración.
 2. Variables de Salud.
 3. Fuente de *Categorización Ley 617/00*, población rural/urbana, área geográfica y ribera del Magdalena, que hoy son datos de ejemplo.
+
+## Actualización 2026-12-21 — integración con el API
+
+El backend agregó las variables al mismo endpoint `sgp/ficha_comparativa_entidad/{idvigencia}/{depto1}/{entidad1}/{depto2}/{entidad2}`. Se eliminaron los datos de ejemplo y la dependencia de Eficiencias.
+
+- **Respuesta:** arreglo de conceptos (`tipo: 1`) más un elemento final `{ variables: { <grupo>: VariableFichaComparativa[] } }`. El servicio la separa en `FichaComparativaRespuesta { conceptos, variables }`.
+- **`idvigencia`** es el ID interno (`sgp/vigenciasPresupuestoUltimaOnce`: 13 = 2026, 12 = 2025), no el año. Con el año el backend devuelve un error SQL.
+- **Grupos → subpestañas** (`src/app/data/sgp-variables-comparadas.ts`): `generales`, `educacion`, `salud_*` (2 subgrupos), `agua_potable*` (6 subgrupos, 2 vacíos), `proposito_general_*` (2), `asignaciones_especiales`. Los subgrupos se muestran como filas de encabezado; los vacíos se ocultan.
+- **Formato** según `Unidad` (Individuos, Indicador %, Si/No, Miles/Millones de pesos, km2, Categoría), con respaldo por `IdInterno` porque `Unidad` llega null cuando la entidad 1 no tiene dato. Bajo cada variable se muestran la unidad y la fuente.
+- **`-99999`** = sin dato → "—". La variación es la `Variacion_*` del API (no aplica a Sí/No ni a la categoría).
+- **Carga:** con dos entidades, la misma consulta de Recursos alimenta las variables (una sola petición). Con una entidad se envía la misma en ambas posiciones.
+- **Pendientes con el backend:** significado de la categoría Ley 617 = 9 (Medellín y Cali; ¿Especial?), uso del campo `ayuda`, unidad "km2" en la longitud de ribera (debería ser km), y gobernaciones sin datos en la mayoría de variables.
