@@ -39,7 +39,8 @@
               "src/assets/styles/global.scss",
               "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
             ],
-            "scripts": []
+            "scripts": [],
+            "webWorkerTsConfig": "tsconfig.worker.json"
           },
           "configurations": {
             "production": {
@@ -139,7 +140,8 @@
             "styles": [
               "src/styles.scss"
             ],
-            "scripts": []
+            "scripts": [],
+            "webWorkerTsConfig": "tsconfig.worker.json"
           }
         }
       }
