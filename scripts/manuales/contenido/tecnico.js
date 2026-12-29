@@ -5,7 +5,7 @@
  */
 const T = require('../lib/plantilla');
 const { metodosApi, endpointsIac, rutas } = require('../lib/inventario');
-const { P, H1, H2, H3, VINETA, PASOS, NOTA, TABLA, CODIGO, ESPACIO, anchoUtil } = T;
+const { P, H1, H2, H3, VINETA, PASOS, NOTA, TABLA, CODIGO, ESPACIO, FIGURA, anchoUtil } = T;
 
 const HORIZONTAL = false;
 const ANCHO = anchoUtil(HORIZONTAL); // ≈ 10080 DXA
@@ -25,6 +25,7 @@ add(
   VINETA('Autenticación de la aplicación (token público) y de usuarios (sesión nominal y permisos).'),
   VINETA('Consumo de servicios: convenciones, catálogo de endpoints por sistema, manejo de errores y caché.'),
   VINETA('Arquitectura del frontend: estructura, rutas, servicios, patrones de componentes y lineamientos de interfaz.'),
+  VINETA('Componente de mapas y georreferenciación: capas, formatos, simbología, servicio de datos y mantenimiento.'),
   VINETA('Administración técnica, guías de extensión, pruebas y problemas conocidos.'),
   P('Fuera de alcance: la implementación interna de los servicios backend (`apiws`) y de la base de datos, que son responsabilidad del equipo de servicios.'),
   H2('Público objetivo'),
@@ -327,7 +328,7 @@ add(
   VINETA('Tras cambios de pestaña o de tamaño del contenedor, llame a `chart.resize()` con un pequeño retardo.'),
   VINETA('Velocímetros: gráfica `doughnut` con `rotation: -90`, `circumference: 180` y `cutout: \'75%\'`.'),
   H3('Mapas con Leaflet'),
-  P('El Geovisor carga `departamentos.geojson`, `municipios.geojson` y `capitales.geojson` desde `assets`. Los códigos DIVIPOLA del GeoJSON deben normalizarse a texto con ceros. Evite que getters ligados a la plantilla devuelvan arreglos nuevos en cada ciclo de detección de cambios (provoca bloqueos): memorice los resultados en campos.'),
+  P('El Geovisor usa Leaflet con capas GeoJSON de departamentos, municipios y capitales. Su arquitectura, formatos, simbología y pautas de mantenimiento se detallan en el capítulo «Componente de mapas y georreferenciación (Geovisor)».'),
   H3('Formato de cifras'),
   P('Pipes `numberFormat` (separador de miles con punto, locale es-CO) y `percentFormat` (0,1234 → 12,34 %); funciones `formatearValorMonetario`, `generarRegistroTotales` y `getResumenEjecucion` en `utils/sgr-functions.ts`.'),
   H3('Limpieza de suscripciones'),
@@ -340,7 +341,156 @@ add(
   VINETA('Accesibilidad: textos alternativos, contraste suficiente, navegación por teclado y tooltips descriptivos.'),
 );
 
-// 7. ADMINISTRACIÓN TÉCNICA -----------------------------------------------------
+// 7. COMPONENTE DE MAPAS Y GEORREFERENCIACIÓN ------------------------------------
+add(
+  H1('Componente de mapas y georreferenciación (Geovisor)'),
+  P('El Geovisor (`MapaRecursosComponent`, ruta `/mapa-recursos`) representa en un mapa de Colombia la información presupuestal y de recaudo del SGR, la distribución del SGP y la regionalización del PGN, a nivel departamental y municipal. Este capítulo describe su arquitectura, las capas geográficas, los formatos y sistemas de referencia, la simbología, el consumo del servicio y las pautas para mantenerlo y extenderlo.'),
+  H2('Visión general y tecnologías', { salto: false }),
+  TABLA(['Elemento', 'Implementación'], [
+    ['Componente', '`src/app/components/mapa-recursos/` (`mapa-recursos.component.ts`, `.html`, `.scss` y `README.md`). Componente standalone.'],
+    ['Motor de mapas', 'Leaflet 1.9.4 (`import * as L from \'leaflet\'`), con tipos `@types/leaflet`. Hoja de estilos global en `src/styles.scss` (`@import \'leaflet/dist/leaflet.css\'`).'],
+    ['Mapa base', 'Teselas ráster de OpenStreetMap: `https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png`, `maxZoom: 18`, atribución «© OpenStreetMap contributors».'],
+    ['Capas vectoriales', 'GeoJSON estáticos en `src/assets/data/`: `departamentos.geojson`, `municipios.geojson` y `capitales.geojson`.'],
+    ['Datos temáticos', 'Servicio `geovisor/resumen_geovisor` de `ApiSicodisNew`, consumido con `SicodisApiService.getGeovisorResumen()`.'],
+    ['Gráficas', 'Torta (doughnut) de Chart.js mediante `p-chart` de PrimeNG en el panel de detalle; tortas SVG generadas en código para los símbolos del mapa.'],
+    ['Íconos de Leaflet', '`L.Icon.Default.imagePath = \'assets/leaflet/\'` (marker-icon, marker-shadow y layers en `src/assets/leaflet/`).'],
+  ], [2600, ANCHO - 2600]),
+  ESPACIO(),
+  CODIGO(
+`  Navegador
+  ├─ Leaflet (L.map #mapaRecursos)
+  │   ├─ Capa base: teselas OSM  ({z}/{x}/{y}.png)
+  │   ├─ Capa coropleta: departamentos.geojson  ─┐
+  │   ├─ Símbolos: L.marker + L.divIcon (torta SVG) ├─ estilo según datos del API
+  │   └─ Capa municipal: municipios.geojson (filtrada por depto, carga diferida)
+  ├─ Panel lateral (filtros, árbol de asignaciones, opacidades)
+  └─ Panel de detalle (KPI, torta Chart.js, descargas)
+           │  getGeovisorResumen(año, depto, entidad)   caché localStorage
+           ▼
+  GET /apiws/ApiSicodisNew/geovisor/resumen_geovisor/{año}/{codigoDepto}/{codigoEntidad}`, ANCHO),
+);
+add(
+  H2('Capas geográficas y formatos', { salto: true }),
+  P('Las tres capas se distribuyen como archivos GeoJSON (RFC 7946) servidos como recursos estáticos de la aplicación. Las coordenadas están en **WGS 84 longitud/latitud** (`urn:ogc:def:crs:OGC:1.3:CRS84`, equivalente a EPSG:4326 con orden lon, lat), que es el sistema que espera Leaflet para `L.geoJSON`. Leaflet las proyecta en pantalla en Web Mercator (EPSG:3857) junto con las teselas.'),
+  TABLA(['Archivo', 'Geometría', 'Registros', 'Propiedades', 'Tamaño y precisión', 'Uso'], [
+    ['`departamentos.geojson`', 'MultiPolygon', '33 (32 departamentos y Bogotá D.C.)', '`cod`: código DANE de 2 dígitos como texto (p. ej. «05»)\n`nombre`: nombre en mayúsculas', '≈ 1,15 MB; ≈ 49.000 vértices; 5 decimales (≈ 1 m)', 'Coropleta nacional y cálculo de centroides de respaldo.'],
+    ['`municipios.geojson`', 'MultiPolygon', '1.126', '`m`: código DIVIPOLA de 5 dígitos\n`d`: código del departamento (2 dígitos, texto)\n`n`: nombre', '≈ 1,74 MB; ≈ 104.000 vértices; 3 decimales (≈ 110 m, geometría simplificada)', 'Vista de detalle municipal (se filtra por `d`).'],
+    ['`capitales.geojson`', 'Point', '33', '`codigoDepto`: 5 dígitos («18000»)\n`m`: código del municipio capital\n`n`: nombre', '≈ 4 KB; 6 decimales', 'Punto de anclaje de los símbolos proporcionales de cada departamento.'],
+  ], [1900, 1250, 1350, 2500, 1700, ANCHO - 8700], { tam: 15 }),
+  ESPACIO(),
+  NOTA(['`capitales.geojson` se guarda con marca de orden de bytes (BOM) UTF-8; el `HttpClient` de Angular lo interpreta sin problema, pero las herramientas que lo procesen deben leerlo como `utf-8-sig`.', 'Los archivos no declaran `id` por entidad: la relación con los datos se hace por las propiedades `cod`, `m` y `codigoDepto`.'], ANCHO, 'nota'),
+  H3('Codificación territorial (DIVIPOLA)'),
+  P('El enlace entre geometrías y datos temáticos depende de los códigos DIVIPOLA del DANE, que se manejan **siempre como texto** para conservar el cero inicial (Antioquia «05», Atlántico «08»).'),
+  TABLA(['Contexto', 'Formato', 'Ejemplo', 'Conversión en el componente'], [
+    ['GeoJSON de departamentos (`cod`)', '2 dígitos', '«5» o «05»', '`cod.padStart(2, \'0\') + \'000\'` → «05000»'],
+    ['Servicio (`codigoDepto`)', '5 dígitos: depto + «000»', '«05000»', 'Se envía tal cual en la URL.'],
+    ['GeoJSON de municipios (`d`)', '2 dígitos', '«05»', '`String(d).padStart(2, \'0\')` para filtrar por departamento.'],
+    ['GeoJSON de municipios (`m`) / servicio (`codigoEntidad`)', '5 dígitos', '«05001» (Medellín)', 'Se usa como código de entidad al consultar un municipio.'],
+    ['Capitales (`codigoDepto`)', '5 dígitos', '«18000»', 'Clave del mapa interno `capitalesMap`.'],
+    ['Consolidado nacional', '`0`', '`/2026/0/0`', 'Departamento y entidad en 0.'],
+  ], [3100, 2000, 1700, ANCHO - 6800], { tam: 16 }),
+  ESPACIO(),
+  ...FIGURA('u-geovisor-1', 'Geovisor: vista nacional con coropleta departamental y símbolos proporcionales', ANCHO - 1200, { altoMaxPx: 330 }),
+);
+add(
+  H2('Simbología y estilos', { salto: true }),
+  H3('Capa coropleta departamental'),
+  P('Cada departamento se colorea según la suma de los valores de los sistemas visibles. La intensidad se normaliza frente al departamento con mayor valor (`maxValue`):'),
+  CODIGO(
+`valor   = Σ sistemas visibles  (SGR: caja_total de categoria '-2';
+                               SGP: total de id_concepto '99';
+                               PGN: total_apropiacion_vigente)
+ratio   = valor / maxValue
+fillOpacity = 0.06 + ratio × 0.54          // de 6 % a 60 %
+fillColor   = color del sistema si solo hay uno visible; si no, #7c3aed
+borde       = #94a3b8, grosor 0.8, trazo discontinuo (dashArray '3')
+hover       = grosor 2, color #475569, opacidad +15 % (máx. 0.75)`, ANCHO),
+  H3('Símbolos proporcionales (tortas SVG)'),
+  P('Sobre la capital de cada departamento se ubica un `L.marker` con un `L.divIcon` cuyo contenido es un SVG generado por `crearSvgPie()`. El área representa el total y cada sector la participación de un sistema:'),
+  VINETA('**Radio:** `4 + ratio × 32` píxeles (de 4 a 36 px), proporcional al valor del departamento frente al máximo.'),
+  VINETA('**Sectores:** uno por sistema visible con valor positivo, dibujados con arcos SVG desde −90° en sentido horario; si un sistema concentra el 100 % se dibuja un círculo completo.'),
+  VINETA('**Opacidad de cada sector:** `opacidad de la capa / 100 × 0.72`, controlada con los deslizadores del panel lateral; borde blanco de 1,5 px.'),
+  VINETA('**Anclaje:** coordenadas de `capitales.geojson`; si falta la capital, se usa el promedio de los vértices del anillo exterior del polígono (`computeCentroid()`).'),
+  VINETA('El interruptor **Visualización** activa o desactiva los símbolos sin recargar los datos.'),
+  H3('Paleta de colores'),
+  TABLA(['Uso', 'Colores'], [
+    ['Sistemas (capas, sectores, municipios)', 'SGR `#3b82f6` · SGP `#10b981` · PGN `#f59e0b` · varios sistemas `#7c3aed`'],
+    ['Participaciones del SGP (árbol y torta)', 'Educación `#156082` · Salud `#e97132` · Agua potable `#0c9bd3` · Propósito general `#196b24` · Asignaciones especiales `#a02b93`'],
+    ['Asignaciones del SGR (árbol y torta)', 'Paleta cálida de reporte-funcionamiento: `#D9520A`, `#E07800`, `#F0A500`, `#D74641`, `#8F2B2B` y tonos derivados, asignados por índice de la raíz.'],
+    ['Municipios en detalle', 'Relleno del color del sistema con opacidad `opacidadMunicipios / 100 × 0.6`; borde `#64748b` (0,7). Seleccionado: borde `#1e3a5f` (2,5) y opacidad 0,85.'],
+  ], [3300, ANCHO - 3300], { tam: 16 }),
+);
+add(
+  H2('Funcionalidades y flujo de interacción', { salto: true }),
+  TABLA(['Funcionalidad', 'Implementación técnica'], [
+    ['Inicialización', '`ngAfterViewInit` → `setTimeout(initMap, 100)`. `L.map(\'mapaRecursos\', { center: [4.570868, -74.297333], zoom: 6, zoomControl: false })`; control de zoom en `topleft`. Al destruir el componente se ejecuta `map.remove()`.'],
+    ['Carga nacional', '`forkJoin` de `departamentos.geojson` y `capitales.geojson`; luego **una consulta por departamento** (`getGeovisorResumen(año, \'DD000\', 0)`, 33 en paralelo con `forkJoin`) y la consulta del consolidado nacional para las tarjetas. Cada consulta fallida devuelve `data: null` sin interrumpir las demás.'],
+    ['Filtros', 'Vigencia (lista fija 2026 a 2023, generada en `generarVigencias()`), visibilidad y opacidad por sistema, interruptor de visualización. **Aplicar filtro** recarga GeoJSON y datos; **Limpiar filtro** restablece 2026, capas visibles y opacidad 80 %.'],
+    ['Ventana del departamento', 'Clic en el símbolo → `L.popup` (`maxWidth 320`, clase `popup-geovisor`) con el resumen de los sistemas visibles y un botón **Ver detalle** por sistema. Los botones se enlazan por DOM y llaman a `abrirDetalle()` dentro de `NgZone.run()`.'],
+    ['Modo detalle', 'Oculta la coropleta (`fillOpacity 0`) y los símbolos, ejecuta `map.invalidateSize()`, carga `municipios.geojson` (una sola vez, se conserva en memoria), filtra por `d`, crea la capa municipal y ajusta la vista con `fitBounds(bounds, { padding: [30, 30] })`. Si el departamento no tiene polígonos se muestra el aviso correspondiente.'],
+    ['Selección de municipio', 'Clic en el polígono → resaltado, consulta `getGeovisorResumen(año, \'DD000\', m)` y ventana emergente (`maxWidth 300`) con las asignaciones seleccionadas en el árbol.'],
+    ['PGN municipal', 'El PGN se regionaliza por departamento: con un municipio seleccionado se muestra «N/A». Al cambiar a PGN desde la vista municipal se vuelve a la departamental.'],
+    ['Árbol de asignaciones', 'SGR: jerarquía por el código `categoria` («1», «1.1»…), excluye categorías que inician con «-» (totales). SGP: raíces con `id_concepto` de 4 dígitos e hijos por prefijo; excluye el total «99». La selección múltiple (`Set`) filtra la torta, el detalle y la ventana del municipio.'],
+    ['Panel de detalle', 'KPI del territorio (departamento o municipio), torta Chart.js (`cutout 55 %`, leyenda oculta, porcentajes ≥ 5 % con datalabels) y notas con la norma del bienio del SGR.'],
+    ['Descargas', 'SGP: `getSgpDescargaDatosSgpResumenParticipaciones()`. SGR: resuelve el bienio con `getSgrVigenciasQa()`, obtiene fechas con `getSGRFechasActualizacionCorteRecaudoIACVigencia()` y descarga con `getSgrDescargaResumenPtoRecaudoQA()` (tipo de consulta «9», entidad «DD000»). Archivos `sgp_<depto>_<año>.xlsx` y `sgr_<depto>_<año>.xlsx`.'],
+    ['Controles del mapa', 'Inicio: `setView([4.570868, -74.297333], 6)`. Mi ubicación: `navigator.geolocation.getCurrentPosition()` → `setView(..., 12)` y marcador con ventana «Tu ubicación» (requiere HTTPS y permiso del navegador). Ayuda: abre `MANUAL_USUARIO_URL` (pendiente de definir).'],
+  ], [2400, ANCHO - 2400], { tam: 16 }),
+  ...FIGURA('u-geovisor-2', 'Geovisor: tarjetas de cobertura, ventana emergente del departamento y controles del mapa', ANCHO - 1200, { altoMaxPx: 330 }),
+);
+add(
+  H2('Servicio de datos y caché'),
+  TABLA(['Aspecto', 'Detalle'], [
+    ['Endpoint', '`GET {baseUrl}/geovisor/resumen_geovisor/{annio}/{codigoDepto}/{codigoEntidad}`'],
+    ['Respuesta', 'Interfaz `ResumenGeovisor`: `sgr: SgrPtoRecaudoItem[]`, `sgp: GeovisorSgpItem[]`, `pgn: GeovisorPgnItem[]` y, opcionalmente, `sgr_beneficiados`, `sgp_beneficiados` y `pgn_beneficiados` (textos de cobertura).'],
+    ['Totales usados', 'SGR: registro con `categoria = \'-2\'` (`presupuesto_total_vigente`, `caja_total`, `avance_iac_presupuesto`). SGP: `id_concepto = \'99\'` (`total`). PGN: primer registro (`total_apropiacion_vigente`, `total_compromisos`, `total_pagos` y porcentajes).'],
+    ['Caché', '`localStorage` con clave `sicodis_geo_v{año}_{codigoDepto}_{codigoEntidad}` y marca de tiempo. Vigencia: **1 hora** para el año en curso o posterior y **30 días** para vigencias cerradas. `limpiarCacheGeovisor()` elimina las entradas vencidas al iniciar el componente. Si se excede la cuota, se omite el guardado sin error.'],
+    ['Respaldo', 'Si falla el consolidado nacional se muestran cifras y coberturas de referencia (`buildFallbackRecursos()`, `COBERTURA_FALLBACK`).'],
+  ], [2300, ANCHO - 2300], { tam: 16 }),
+  ESPACIO(),
+  CODIGO(
+`// Estructura resumida de la respuesta (valores ilustrativos)
+{
+  "sgr": [ { "categoria": "-2", "concepto": "TOTAL", "presupuesto_total_vigente": 0,
+             "caja_total": 0, "avance_iac_presupuesto": 0, ... }, ... ],
+  "sgp": [ { "annio": 2026, "id_concepto": "99", "concepto": "TOTAL SGP", "total": 0 }, ... ],
+  "pgn": [ { "total_apropiacion_vigente": 0, "total_compromisos": 0, "total_pagos": 0,
+             "porcentaje_total_compromisos": 0, ... } ],
+  "sgr_beneficiados": [ { "dato_general_adirectas_municipio": "1001 municipios ...", ... } ]
+}`, ANCHO),
+  NOTA(['La clave de caché debe incluir los tres parámetros: una versión anterior omitía `codigoEntidad` y la consulta de un municipio devolvía los datos del departamento.', 'El servicio puede devolver porcentajes como texto o arreglos en `null`: el componente valida con `Array.isArray()` y `Number.isFinite()` antes de operar.'], ANCHO, 'importante'),
+);
+add(
+  H2('Rendimiento, limitaciones y recomendaciones'),
+  TABLA(['Tema', 'Situación actual', 'Recomendación'], [
+    ['Peso de las capas', '≈ 2,9 MB de GeoJSON sin comprimir; municipios se descarga solo al entrar al detalle.', 'Servir con compresión gzip/brotli; evaluar TopoJSON o teselas vectoriales si se agregan capas.'],
+    ['Consultas iniciales', '34 peticiones al cargar (33 departamentos + nacional), mitigadas por la caché.', 'Un endpoint que devuelva todos los departamentos en una sola respuesta.'],
+    ['Mapa base', 'Teselas públicas de OpenStreetMap, sujetas a su política de uso.', 'Para producción con alto tráfico, usar un proveedor o servidor de teselas institucional y declararlo en la política de seguridad de contenido (CSP).'],
+    ['Renderizado en servidor (SSR)', 'La inicialización de Leaflet usa `document` y `window` y no distingue la plataforma.', 'Envolver `initMap()` en `afterNextRender()` o validar con `isPlatformBrowser()`.'],
+    ['Vigencias', 'Lista fija de 4 años (2026 a 2023) en `generarVigencias()`; el README menciona 10.', 'Obtener las vigencias del API y actualizar el README.'],
+    ['Detección de cambios', 'Árbol y selección memorizados en campos (`arbolVisible`, `detalleSeleccion`).', 'No ligar a la plantilla getters que creen arreglos nuevos: provoca bloqueos del navegador.'],
+    ['Pendientes funcionales', 'Consulta especial de Resguardos oculta (`display:none`, `navegarResguardos()` sin implementar); URL del manual de usuario vacía.', 'Implementar o retirar; definir `MANUAL_USUARIO_URL`.'],
+  ], [2100, 3900, ANCHO - 6000], { tam: 16 }),
+  H2('Actualización y extensión'),
+  H3('Actualizar las capas GeoJSON'),
+  ...PASOS([
+    'Obtener la cartografía oficial vigente (por ejemplo, el Marco Geoestadístico Nacional del DANE) en un formato vectorial.',
+    'Reproyectar a WGS 84 (EPSG:4326) y simplificar la geometría (por ejemplo, con mapshaper) manteniendo topología, hasta un tamaño comparable al actual.',
+    'Conservar exactamente el esquema de propiedades: `cod`/`nombre` (departamentos), `m`/`d`/`n` (municipios) y `codigoDepto`/`m`/`n` (capitales), con los códigos como texto y con ceros iniciales.',
+    'Exportar como GeoJSON con 5 decimales para departamentos y 3 para municipios; validar el número de registros y que cada código exista en el servicio.',
+    'Reemplazar los archivos en `src/assets/data/`, compilar y verificar en el navegador la coropleta, los símbolos y el detalle de varios departamentos (incluidos San Andrés y Bogotá D.C.).',
+  ]),
+  H3('Agregar una capa temática'),
+  ...PASOS([
+    'Ubicar el GeoJSON en `src/assets/data/` con propiedades que incluyan el código DIVIPOLA como texto.',
+    'Cargarlo con `HttpClient` (diferido, si es pesado) y crear la capa con `L.geoJSON(datos, { style, onEachFeature })`.',
+    'Calcular el estilo a partir de los datos del servicio, normalizando frente al máximo como en `getDeptFillOpacity()`.',
+    'Registrar los eventos `mouseover`/`mouseout`/`click` y ejecutar dentro de `NgZone.run()` todo lo que actualice el estado de Angular.',
+    'Agregar el control de visibilidad u opacidad en el panel lateral y documentar la capa en este manual.',
+  ]),
+);
+
+
+// 8. ADMINISTRACIÓN TÉCNICA -----------------------------------------------------
 add(
   H1('Administración técnica'),
   H2('Configuración del sistema', { salto: false }),
@@ -354,7 +504,7 @@ add(
   P('Las fechas de actualización y de corte visibles en los reportes se toman de `ConfigService`. Cuando el API incluye la fecha (por ejemplo, `Observacion` en resguardos), debe preferirse la del API.'),
 );
 
-// 8. GUÍAS DE EXTENSIÓN --------------------------------------------------------
+// 9. GUÍAS DE EXTENSIÓN --------------------------------------------------------
 add(
   H1('Guías de extensión'),
   H2('Agregar un endpoint', { salto: false }),
@@ -381,7 +531,7 @@ add(
   data: { breadcrumb: 'Administración — Nueva pantalla', permiso: 'NUEVA_PANTALLA:VER' } }`, ANCHO),
 );
 
-// 9. PRUEBAS Y PROBLEMAS CONOCIDOS ---------------------------------------------
+// 10. PRUEBAS Y PROBLEMAS CONOCIDOS ---------------------------------------------
 add(
   H1('Pruebas, calidad y problemas conocidos'),
   H2('Pruebas', { salto: false }),
@@ -401,7 +551,7 @@ add(
   ], [4400, ANCHO - 4400]),
 );
 
-// 10. ANEXOS -------------------------------------------------------------------
+// 11. ANEXOS -------------------------------------------------------------------
 add(
   H1('Anexos'),
   H2('Glosario técnico', { salto: false }),
@@ -418,12 +568,6 @@ add(
     ['SSR', 'Renderizado del lado del servidor.'],
     ['Standalone', 'Componente de Angular que declara sus propias dependencias sin NgModule.'],
   ], [2600, ANCHO - 2600]),
-  H2('Regeneración de este documento'),
-  P('Los manuales se generan con un script reproducible. El catálogo de servicios y la matriz de rutas se leen del código en cada ejecución.'),
-  CODIGO(
-`cd scripts/manuales
-npm install            # solo la primera vez
-node build.js          # genera docs/manuales/*.docx`, ANCHO),
 );
 
 module.exports = {
@@ -439,12 +583,12 @@ module.exports = {
     publico: 'Dirigido a desarrolladores, integradores y personal de soporte técnico.',
   },
   cambios: [
-    { version: '1.0', fecha: '12-2026', descripcion: 'Versión inicial: arquitectura, entorno y despliegue, autenticación y autorización, consumo de servicios con catálogo generado desde el código, arquitectura del frontend, administración técnica, guías de extensión y problemas conocidos.', responsable: 'Subdirección de Distribución de Recursos Territoriales' },
+    { version: '1.0', fecha: '12-2026', descripcion: 'Versión inicial: arquitectura, entorno y despliegue, autenticación y autorización, consumo de servicios con catálogo generado desde el código, arquitectura del frontend, componente de mapas y georreferenciación (Geovisor: capas GeoJSON, formatos y sistema de referencia, codificación DIVIPOLA, simbología, servicio y caché, rendimiento y mantenimiento), administración técnica, guías de extensión y problemas conocidos.', responsable: 'Subdirección de Distribución de Recursos Territoriales' },
   ],
   firmas: [
     { rol: 'Elaboró', personas: [{ nombre: 'Equipo de desarrollo SICODIS', cargo: 'Contratista – Desarrollo' }] },
     { rol: 'Revisó', personas: [{ nombre: '(Por definir)', cargo: 'Profesional Especializado' }] },
-    { rol: 'Aprobó', personas: [{ nombre: 'Jacqueline Andrade', cargo: 'Subdirectora de Distribución de Recursos Territoriales (E)' }] },
+    { rol: 'Aprobó', personas: [{ nombre: 'Jorge Eduardo Martínez', cargo: 'Subdirector de Distribución de Recursos Territoriales' }] },
   ],
   contenido,
 };
