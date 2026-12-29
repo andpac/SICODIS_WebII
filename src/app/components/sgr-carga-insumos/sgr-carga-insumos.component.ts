@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
@@ -6,6 +6,7 @@ import { CardModule } from 'primeng/card';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
+import { DialogModule } from 'primeng/dialog';
 import { Select } from 'primeng/select';
 import { FloatLabel } from 'primeng/floatlabel';
 import { Breadcrumb } from 'primeng/breadcrumb';
@@ -19,6 +20,8 @@ import {
   CargarInsumoDistribucionParams,
   InsumoCargaResultado
 } from '../../services/sicodis-api.service';
+import { SgrMotorLocalService } from '../../services/sgr-motor-local.service';
+import { HallazgoInsumo } from '../../motor-sgr/insumos';
 
 /**
  * Definición de un insumo requerido para el cálculo de la distribución del SGR.
@@ -37,6 +40,10 @@ interface InsumoDefinicion {
   fechaCarga?: Date;
   version?: number;
   mensaje?: string;
+  /** Hallazgos de la última validación (procesamiento local). */
+  hallazgos?: HallazgoInsumo[];
+  /** Registros válidos de la última carga. */
+  registros?: number;
 }
 
 /**
@@ -61,6 +68,7 @@ interface FuenteInsumos {
     TableModule,
     TagModule,
     TooltipModule,
+    DialogModule,
     Select,
     FloatLabel,
     Breadcrumb,
@@ -91,10 +99,15 @@ export class SgrCargaInsumosComponent implements OnInit {
 
   /**
    * Mientras no exista el backend de cargue (endpoint `sgrdistribucion/insumos/*`),
-   * la carga se simula en el navegador para poder demostrar el flujo. Al poner esto
-   * en `false` el componente usa el servicio API real.
+   * los insumos con plantilla se validan, normalizan y guardan en el navegador
+   * (IndexedDB, persisten entre sesiones) para alimentar el motor local. Al poner
+   * esto en `false` el componente usa el servicio API real.
    */
-  private readonly simularCarga = true;
+  private readonly procesarLocal = true;
+
+  // Detalle de validación de un insumo
+  showValidacionDialog = false;
+  insumoValidacion: InsumoDefinicion | null = null;
 
   // Insumos agrupados por entidad fuente
   fuentes: FuenteInsumos[] = [];
@@ -104,7 +117,11 @@ export class SgrCargaInsumosComponent implements OnInit {
   private readonly acceptExcel = '.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel';
   get accept(): string { return this.acceptExcel; }
 
-  constructor(private sicodisApiService: SicodisApiService) { }
+  constructor(
+    private sicodisApiService: SicodisApiService,
+    private motorLocal: SgrMotorLocalService,
+    private cdr: ChangeDetectorRef
+  ) { }
 
   ngOnInit(): void {
     this.items = [
@@ -115,6 +132,49 @@ export class SgrCargaInsumosComponent implements OnInit {
     this.home = { icon: 'pi pi-home', routerLink: '/' };
 
     this.fuentes = this.construirCatalogoInsumos();
+    this.restaurarInsumos();
+  }
+
+  /** Cambio de bienio: cada bienio tiene su propio juego de insumos guardados. */
+  onBienioChange(): void {
+    this.fuentes = this.construirCatalogoInsumos();
+    this.restaurarInsumos();
+  }
+
+  /** ¿El insumo lo procesa el motor local (tiene plantilla)? */
+  tienePlantilla(insumo: InsumoDefinicion): boolean {
+    return !!this.motorLocal.plantilla(insumo.id);
+  }
+
+  esRequerido(insumo: InsumoDefinicion): boolean {
+    return !!this.motorLocal.plantilla(insumo.id)?.requerido;
+  }
+
+  /** Recupera de IndexedDB los insumos ya cargados para el bienio seleccionado. */
+  private async restaurarInsumos(): Promise<void> {
+    if (!this.procesarLocal) { return; }
+    try {
+      const guardados = await this.motorLocal.listarInsumos(this.selectedBienio?.id);
+      for (const g of guardados) {
+        const insumo = this.fuentes.flatMap(f => f.insumos).find(i => i.id === g.insumoId);
+        if (!insumo) { continue; }
+        insumo.estado = 'cargado';
+        insumo.nombreArchivo = g.nombreArchivo;
+        insumo.fechaCarga = new Date(g.fechaCarga);
+        insumo.version = g.version;
+        insumo.registros = g.filas.length;
+        insumo.hallazgos = g.hallazgos;
+        insumo.mensaje = this.mensajeValidacion(g.filas.length, g.hallazgos);
+      }
+    } catch (error) {
+      console.error('No fue posible leer los insumos guardados en el navegador:', error);
+    }
+    this.cdr.markForCheck();
+  }
+
+  private mensajeValidacion(registros: number, hallazgos: HallazgoInsumo[]): string {
+    const adv = hallazgos.filter(h => h.severidad === 'advertencia').length;
+    return `${registros.toLocaleString('es-CO')} registros válidos` + (adv ? ` · ${adv} advertencia${adv > 1 ? 's' : ''}` : '') + ' · guardado en este navegador';
   }
 
   /**
@@ -186,6 +246,15 @@ export class SgrCargaInsumosComponent implements OnInit {
         insumos: [
           nuevo('acreditacion-etnica', 'Acreditación étnica', 'Matriz binaria de acreditación de grupos étnicos para el cálculo indicativo.', 'III')
         ]
+      },
+      {
+        id: 'sicodis',
+        sigla: 'SICODIS',
+        nombre: 'Histórico de distribuciones del SGR',
+        icono: 'pi pi-database',
+        insumos: [
+          nuevo('ail-bienio-anterior', 'AIL del bienio anterior', 'AIL apropiada por municipio en el bienio anterior. Piso de la compensación del 75% (num. 3.1.1.2.2).', 'I')
+        ]
       }
     ];
   }
@@ -230,11 +299,57 @@ export class SgrCargaInsumosComponent implements OnInit {
     insumo.nombreArchivo = archivo.name;
     insumo.mensaje = undefined;
 
-    if (this.simularCarga) {
+    if (this.procesarLocal && this.tienePlantilla(insumo)) {
+      this.procesarEnNavegador(insumo, archivo);
+    } else if (this.procesarLocal) {
       this.simularCargue(insumo);
     } else {
       this.cargarEnServidor(fuente, insumo, archivo);
     }
+  }
+
+  /**
+   * Valida el archivo contra la plantilla del insumo y, si no tiene errores, lo
+   * guarda normalizado en el navegador como nueva versión.
+   */
+  private async procesarEnNavegador(insumo: InsumoDefinicion, archivo: File): Promise<void> {
+    try {
+      const lectura = await this.motorLocal.leerArchivo(archivo, insumo.id);
+      insumo.hallazgos = lectura.hallazgos;
+      if (lectura.errores > 0) {
+        insumo.estado = 'error';
+        insumo.registros = undefined;
+        const primero = lectura.hallazgos.find(h => h.severidad === 'error')!;
+        insumo.mensaje = `${lectura.errores} error${lectura.errores > 1 ? 'es' : ''} de validación` +
+          ` · ${primero.linea ? 'línea ' + primero.linea + ': ' : ''}${primero.mensaje}`;
+        if (insumo.version) {
+          insumo.mensaje += ` · se conserva la v${insumo.version} guardada; use la ✕ para descartarla`;
+        }
+      } else {
+        const version = (insumo.version ?? 0) + 1;
+        const fecha = new Date();
+        await this.motorLocal.guardarInsumo({
+          insumoId: insumo.id, idBienio: this.selectedBienio?.id, version,
+          nombreArchivo: archivo.name, fechaCarga: fecha.toISOString(),
+          filas: lectura.filas, hallazgos: lectura.hallazgos,
+        });
+        insumo.estado = 'cargado';
+        insumo.version = version;
+        insumo.fechaCarga = fecha;
+        insumo.registros = lectura.filas.length;
+        insumo.mensaje = this.mensajeValidacion(lectura.filas.length, lectura.hallazgos);
+      }
+    } catch (error) {
+      console.error('Error al procesar el insumo:', error);
+      insumo.estado = 'error';
+      insumo.mensaje = 'No fue posible procesar el archivo: ' + ((error as Error).message ?? 'error desconocido');
+    }
+    this.cdr.markForCheck();
+  }
+
+  verValidacion(insumo: InsumoDefinicion): void {
+    this.insumoValidacion = insumo;
+    this.showValidacionDialog = true;
   }
 
   /**
@@ -253,7 +368,7 @@ export class SgrCargaInsumosComponent implements OnInit {
       insumo.estado = 'cargado';
       insumo.fechaCarga = new Date();
       insumo.version = (insumo.version ?? 0) + 1;
-      insumo.mensaje = 'Cargue simulado (pendiente de backend).';
+      insumo.mensaje = 'Este insumo aún no lo usa el motor (fase posterior): cargue simulado, no se guarda.';
     }, 700);
   }
 
@@ -289,6 +404,12 @@ export class SgrCargaInsumosComponent implements OnInit {
    * Quita el archivo cargado de un insumo y lo regresa a pendiente.
    */
   quitarArchivo(insumo: InsumoDefinicion): void {
+    if (this.procesarLocal && this.tienePlantilla(insumo)) {
+      this.motorLocal.eliminarInsumo(this.selectedBienio?.id, insumo.id)
+        .catch(error => console.error('No fue posible eliminar el insumo guardado:', error));
+    }
+    insumo.hallazgos = undefined;
+    insumo.registros = undefined;
     insumo.estado = 'pendiente';
     insumo.nombreArchivo = undefined;
     insumo.fechaCarga = undefined;
@@ -300,8 +421,12 @@ export class SgrCargaInsumosComponent implements OnInit {
    * Descarga la plantilla oficial del insumo.
    */
   descargarPlantilla(fuente: FuenteInsumos, insumo: InsumoDefinicion): void {
-    if (this.simularCarga) {
-      console.log(`Descarga de plantilla (simulada): ${fuente.sigla} · ${insumo.nombre}`);
+    if (this.procesarLocal) {
+      if (this.tienePlantilla(insumo)) {
+        this.motorLocal.descargarPlantilla(insumo.id).catch(error => console.error('Error al generar la plantilla:', error));
+      } else {
+        console.log(`Plantilla aún no definida (fase posterior): ${fuente.sigla} · ${insumo.nombre}`);
+      }
       return;
     }
     this.sicodisApiService.descargarPlantillaInsumoDistribucionSgr(fuente.sigla, insumo.id).subscribe({

@@ -94,6 +94,7 @@
         </button>
         <div class="precondicion-nota" *ngIf="!seccionICompleta">
           Complete los insumos de la Sección I para habilitar la ejecución.
+          <span *ngIf="insumosFaltantes.length"> Faltan: {{ insumosFaltantes.join(' · ') }}.</span>
         </div>
         <div class="precondicion-nota" *ngIf="seccionICompleta && !seccionIIICompleta">
           Puede ejecutar sin la Sección III; el cálculo indicativo étnico quedará pendiente.
@@ -109,13 +110,17 @@
         <i class="pi pi-spin pi-spinner"></i>
         <span>Ejecutando el cálculo… fase actual: <strong>{{ faseActual }}</strong></span>
       </div>
-      <div class="ejecucion-fases">Tabla 2 → AIL → AIR → FAE → FONPET → SSEC → Bolsas</div>
+      <div class="ejecucion-fases">Tabla 2 → AIR → AIL (compensación por bienio) → FAE → FONPET → Verificación · en segundo plano, puede seguir usando la aplicación</div>
       <div class="progress-bar-track">
         <div class="progress-bar-fill" [style.width.%]="progreso"></div>
       </div>
       <span class="progress-pct">{{ progreso }}%</span>
     </div>
   </p-card>
+
+  <div class="accion-msg" *ngIf="mensajeAccion" role="alert">
+    <i class="pi pi-exclamation-triangle"></i> {{ mensajeAccion }}
+  </div>
 
   <!-- ZONA 3 · Historial de corridas versionadas -->
   <div class="historial-section">
@@ -161,7 +166,7 @@
             <button pButton type="button" icon="pi pi-eye"
                     class="p-button-secondary p-button-sm accion-icon"
                     pTooltip="Ver detalle y descargas"
-                    [disabled]="corrida.estado === 'fallida'"
+                    [disabled]="corrida.estado === 'fallida' && !corrida.resumenVerificacion"
                     (click)="verDetalle(corrida)">
             </button>
             <button pButton type="button" icon="pi pi-star"
@@ -191,7 +196,7 @@
       <ul class="notes-list">
         <li>Recalcular no sobrescribe corridas anteriores: cada ejecución genera una nueva versión.</li>
         <li>La versión de insumos y de parámetros aplicadas quedan registradas para reproducir la distribución.</li>
-        <li>El detalle de la ejecución, las descargas (Excel · XML · reporte) y la marcación oficial se incorporan en las siguientes entregas.</li>
+        <li>Procesamiento local: el cálculo corre en este navegador con el motor del Manual M-CA-04 (Sección I) y las corridas se guardan en el almacenamiento del navegador. No es la distribución oficial hasta que se reproduzca en el servidor.</li>
       </ul>
     </div>
   </div>
@@ -394,6 +399,7 @@
           <button pButton type="button" label="XML SPGR" icon="pi pi-code"
                   class="p-button-secondary p-button-sm"
                   [disabled]="descargando === 'xml'"
+                  pTooltip="Requiere el XSD oficial del Plan de Recursos (pendiente)"
                   (click)="descargarSalida(corridaDetalle, 'xml')"></button>
           <button pButton type="button" label="Reporte" icon="pi pi-file"
                   class="p-button-secondary p-button-sm"

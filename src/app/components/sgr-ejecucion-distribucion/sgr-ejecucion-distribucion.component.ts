@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -27,6 +27,8 @@ import {
   TotalAsignacion,
   TipoSalidaCorrida
 } from '../../services/sicodis-api.service';
+import { CorridaLocal, SgrMotorLocalService } from '../../services/sgr-motor-local.service';
+import { UserAuthService } from '../../auth/user-auth.service';
 
 type EstadoCorrida = CorridaDistribucion['estado'];
 
@@ -104,11 +106,18 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
   };
 
   /**
-   * Mientras el backend (motor Python) no exponga los endpoints `sgrdistribucion/*`,
-   * la ejecución y las precondiciones se simulan en el navegador. Al poner esto en
-   * `false` el componente usa el servicio API real.
+   * Mientras el backend no exponga los endpoints `sgrdistribucion/*`, la
+   * distribución se calcula en el navegador: el motor (puerto exacto de
+   * `sgr-distribucion` v0.1.0) corre en un Web Worker sobre los insumos guardados
+   * en IndexedDB y cada corrida se versiona localmente. Al poner esto en `false`
+   * el componente usa el servicio API real.
    */
   private readonly simularEjecucion = true;
+
+  /** Insumos obligatorios que faltan para ejecutar (procesamiento local). */
+  insumosFaltantes: string[] = [];
+  /** Mensaje de la última acción (errores de ejecución o descargas no disponibles). */
+  mensajeAccion = '';
 
 
   // Precondiciones
@@ -127,12 +136,19 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
   // Historial de corridas (versionado por fecha de ejecución)
   corridas: CorridaDistribucion[] = [];
 
-  private readonly usuarioActual = 'jperez';
+  /** Usuario de la sesión, registrado en cada corrida local. */
+  private get usuarioActual(): string {
+    return this.userAuth.usuario() || 'usuario-local';
+  }
 
   constructor(
     private sicodisApiService: SicodisApiService,
     private sgrParametrosService: SgrParametrosService,
-    private confirmationService: ConfirmationService
+    private confirmationService: ConfirmationService,
+    private motorLocal: SgrMotorLocalService,
+    private zone: NgZone,
+    private cdr: ChangeDetectorRef,
+    private userAuth: UserAuthService
   ) { }
 
   ngOnInit(): void {
@@ -171,11 +187,16 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
 
   private cargarPrecondiciones(): void {
     if (this.simularEjecucion) {
-      // Mock: insumos de Sección I completos; Sección III completa para el bienio vigente.
-      this.precondicion = {
-        seccionICargados: 10, seccionITotal: 10,
-        seccionIIICargados: 3, seccionIIITotal: 3
-      };
+      const requeridos = this.motorLocal.plantillas.filter(p => p.requerido).length;
+      this.motorLocal.faltantes(this.selectedBienio?.id).then(faltan => {
+        this.insumosFaltantes = faltan.map(p => p.titulo);
+        // La Sección III (destinaciones étnicas) aún no la cubre el motor (fase 3).
+        this.precondicion = {
+          seccionICargados: requeridos - faltan.length, seccionITotal: requeridos,
+          seccionIIICargados: 0, seccionIIITotal: 3
+        };
+        this.cdr.markForCheck();
+      }).catch(error => console.error('No fue posible leer los insumos locales:', error));
       return;
     }
     this.sicodisApiService.getEstadoInsumosDistribucionSgr(this.selectedBienio?.id).subscribe({
@@ -214,7 +235,13 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
 
   private cargarCorridas(): void {
     if (this.simularEjecucion) {
-      this.corridas = this.corridasMock(this.selectedBienio);
+      this.motorLocal.listarCorridas(this.selectedBienio?.id).then(locales => {
+        this.corridas = locales.map(c => c.meta);
+        this.cdr.markForCheck();
+      }).catch(error => {
+        console.error('No fue posible leer las corridas locales:', error);
+        this.corridas = [];
+      });
       return;
     }
     this.sicodisApiService.getCorridasDistribucionSgr(this.selectedBienio?.id).subscribe({
@@ -290,7 +317,7 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
     if (!this.puedeEjecutar) { return; }
 
     if (this.simularEjecucion) {
-      this.simularCorrida();
+      this.ejecutarLocal();
     } else {
       this.sicodisApiService.ejecutarDistribucionSgr(this.selectedBienio?.id).subscribe({
         next: (corrida) => this.iniciarSeguimiento(corrida),
@@ -303,9 +330,39 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Simulación local de una corrida: avanza por las fases del motor y, al terminar,
-   * registra una nueva versión en el historial.
+   * Corrida real en el navegador: el motor corre en un Web Worker sobre los
+   * insumos guardados y la corrida queda registrada como nueva versión.
    */
+  private async ejecutarLocal(): Promise<void> {
+    this.ejecucionEnCurso = true;
+    this.progreso = 0;
+    this.faseActual = 'Preparando insumos';
+    this.mensajeAccion = '';
+    try {
+      const corrida = await this.motorLocal.ejecutar(this.selectedBienio, this.usuarioActual, (paso, porcentaje) =>
+        this.zone.run(() => {
+          this.faseActual = paso;
+          this.progreso = porcentaje;
+          this.cdr.markForCheck();
+        }));
+      this.zone.run(() => {
+        this.corridas = [corrida.meta, ...this.corridas.filter(c => c.idCorrida !== corrida.meta.idCorrida)];
+        if (corrida.meta.estado === 'fallida' && !corrida.resultado) {
+          this.mensajeAccion = `La corrida v${corrida.meta.version} falló: ${corrida.meta.mensaje}`;
+        }
+      });
+    } catch (error) {
+      this.zone.run(() => this.mensajeAccion = 'No fue posible ejecutar el cálculo: ' + ((error as Error).message ?? error));
+    } finally {
+      this.zone.run(() => {
+        this.ejecucionEnCurso = false;
+        this.faseActual = '';
+        this.cdr.markForCheck();
+      });
+    }
+  }
+
+  /** Simulación de una corrida (solo demostración; ya no se usa con el motor local). */
   private simularCorrida(): void {
     this.ejecucionEnCurso = true;
     this.progreso = 0;
@@ -422,7 +479,16 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
     this.detalleTotales = this.construirTotales(corrida);
     this.showDetalleDialog = true;
 
-    if (!this.simularEjecucion) {
+    if (this.simularEjecucion) {
+      this.detalleTotales = [];
+      this.motorLocal.obtenerCorrida(corrida.idCorrida).then(local => {
+        if (local?.resultado) {
+          const anioInicial = Number(String(corrida.bienio).match(/\d{4}/)?.[0]);
+          this.detalleTotales = this.motorLocal.totalesBienio(local.resultado, anioInicial);
+        }
+        this.cdr.markForCheck();
+      });
+    } else {
       this.sicodisApiService.getDetalleCorridaSgr(corrida.idCorrida).subscribe({
         next: (detalle) => {
           this.detalleChequeos = detalle.chequeos ?? this.detalleChequeos;
@@ -488,7 +554,7 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
 
   descargarSalida(corrida: CorridaDistribucion, tipo: TipoSalidaCorrida): void {
     if (this.simularEjecucion) {
-      this.descargarSimulado(corrida, tipo);
+      this.descargarLocal(corrida, tipo);
       return;
     }
     this.descargando = tipo;
@@ -504,6 +570,25 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
         this.descargando = null;
       }
     });
+  }
+
+  private async descargarLocal(corrida: CorridaDistribucion, tipo: TipoSalidaCorrida): Promise<void> {
+    this.mensajeAccion = '';
+    if (tipo === 'xml') {
+      this.mensajeAccion = 'El XML del Plan de Recursos para el SPGR requiere el esquema (XSD) oficial, que aún no está disponible; descargue el Excel.';
+      return;
+    }
+    const local: CorridaLocal | undefined = await this.motorLocal.obtenerCorrida(corrida.idCorrida);
+    if (!local) { this.mensajeAccion = 'La corrida ya no está en el almacenamiento del navegador.'; return; }
+    this.descargando = tipo;
+    try {
+      if (tipo === 'excel') { await this.motorLocal.exportarExcel(local); } else { this.motorLocal.exportarReporte(local); }
+    } catch (error) {
+      this.mensajeAccion = 'No fue posible generar la descarga: ' + ((error as Error).message ?? error);
+    } finally {
+      this.descargando = null;
+      this.cdr.markForCheck();
+    }
   }
 
   private descargarSimulado(corrida: CorridaDistribucion, tipo: TipoSalidaCorrida): void {
@@ -554,7 +639,9 @@ export class SgrEjecucionDistribucionComponent implements OnInit, OnDestroy {
 
   private aplicarOficial(corrida: CorridaDistribucion): void {
     if (this.simularEjecucion) {
-      this.actualizarOficialLocal(corrida.idCorrida);
+      this.motorLocal.marcarOficial(corrida.idBienio, corrida.idCorrida)
+        .then(() => this.actualizarOficialLocal(corrida.idCorrida))
+        .catch(error => console.error('No fue posible marcar la corrida como oficial:', error));
       return;
     }
     this.sicodisApiService.marcarCorridaOficialSgr(corrida.idCorrida).subscribe({

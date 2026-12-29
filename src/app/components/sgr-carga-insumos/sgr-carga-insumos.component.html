@@ -30,7 +30,7 @@
       <div class="p-field bienio-select">
         <p-floatlabel class="w-full md:w-56" variant="on">
           <p-select id="bienio" [options]="bienios" inputId="bienioSelect" [(ngModel)]="selectedBienio"
-            optionLabel="label" [showClear]="false" placeholder="Bienio"></p-select>
+            optionLabel="label" [showClear]="false" placeholder="Bienio" (onChange)="onBienioChange()"></p-select>
           <label for="bienioSelect">Bienio</label>
         </p-floatlabel>
       </div>
@@ -96,7 +96,12 @@
         <ng-template pTemplate="body" let-insumo>
           <tr>
             <td class="col-insumo">
-              <div class="insumo-nombre">{{ insumo.nombre }}</div>
+              <div class="insumo-nombre">
+                {{ insumo.nombre }}
+                <span class="motor-chip motor-requerido" *ngIf="esRequerido(insumo)" pTooltip="El motor no puede ejecutarse sin este insumo">Requerido por el motor</span>
+                <span class="motor-chip motor-opcional" *ngIf="tienePlantilla(insumo) && !esRequerido(insumo)" pTooltip="El motor lo usa si está cargado; si no, aplica un valor de referencia y lo advierte">Opcional</span>
+                <span class="motor-chip motor-posterior" *ngIf="!tienePlantilla(insumo)" pTooltip="Aún no lo usa el motor de cálculo">Fase posterior</span>
+              </div>
               <div class="insumo-descripcion">{{ insumo.descripcion }}</div>
             </td>
             <td class="col-fase">
@@ -141,6 +146,14 @@
               </button>
 
               <button pButton type="button"
+                      icon="pi pi-list-check"
+                      class="p-button-secondary p-button-sm accion-icon"
+                      *ngIf="insumo.hallazgos?.length"
+                      pTooltip="Ver resultado de la validación"
+                      (click)="verValidacion(insumo)">
+              </button>
+
+              <button pButton type="button"
                       icon="pi pi-times"
                       class="p-button-secondary p-button-sm accion-icon"
                       *ngIf="insumo.estado === 'cargado' || insumo.estado === 'error'"
@@ -154,12 +167,38 @@
     </p-card>
   </div>
 
+  <!-- Detalle de validación -->
+  <p-dialog [(visible)]="showValidacionDialog" [modal]="true" [style]="{ width: '760px', maxWidth: '95vw' }"
+            [header]="'Validación · ' + (insumoValidacion?.nombre ?? '')" [dismissableMask]="true">
+    <ng-container *ngIf="insumoValidacion">
+      <p class="validacion-resumen">
+        {{ insumoValidacion.nombreArchivo }} ·
+        <ng-container *ngIf="insumoValidacion.registros !== undefined">{{ insumoValidacion.registros | number }} registros válidos · </ng-container>
+        {{ insumoValidacion.hallazgos?.length }} hallazgo(s)
+      </p>
+      <p-table [value]="insumoValidacion.hallazgos ?? []" styleClass="p-datatable-sm" [scrollable]="true" scrollHeight="360px">
+        <ng-template pTemplate="header">
+          <tr><th style="width: 110px">Severidad</th><th style="width: 70px">Línea</th><th style="width: 150px">Columna</th><th>Mensaje</th></tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-h>
+          <tr>
+            <td><p-tag [value]="h.severidad === 'error' ? 'Error' : 'Advertencia'" [severity]="h.severidad === 'error' ? 'danger' : 'warn'"></p-tag></td>
+            <td>{{ h.linea || '—' }}</td>
+            <td>{{ h.columna ?? '—' }}</td>
+            <td>{{ h.mensaje }}</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </ng-container>
+  </p-dialog>
+
   <!-- Notas -->
   <div class="notes-section">
     <div class="notes-content">
       <h4 class="notes-title">Notas:</h4>
       <ul class="notes-list">
-        <li>Los insumos se diligencian en las plantillas normalizadas de Excel; use "Descargar plantilla" para obtener el formato oficial.</li>
+        <li>Los insumos se diligencian en las plantillas normalizadas de Excel; use "Descargar plantilla" para obtener el formato oficial (hoja «Datos» e «Instrucciones»).</li>
+        <li>Procesamiento local: cada archivo se valida en este navegador y, si no tiene errores, se guarda normalizado en el almacenamiento del navegador (persiste entre sesiones en este equipo). Nada se envía al servidor todavía.</li>
         <li>Los códigos DANE deben tener siempre cinco dígitos, conservando el cero inicial de Antioquia y Atlántico.</li>
         <li>Los insumos de la Sección III (Factor K, Población étnica, Acreditación étnica) alimentan el cálculo indicativo de destinaciones étnicas.</li>
       </ul>

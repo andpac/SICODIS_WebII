@@ -421,3 +421,24 @@
     }
   }
 }
+
+// Indicador de uso del insumo por el motor local
+.motor-chip {
+  display: inline-block;
+  margin-left: .5rem;
+  padding: .05rem .5rem;
+  border-radius: 999px;
+  font-size: .7rem;
+  font-weight: 600;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.motor-requerido { background: #e3f2fd; color: #015787; }
+.motor-opcional { background: #eef7f0; color: #2e7d32; }
+.motor-posterior { background: #f1f1f1; color: #6b6b6b; }
+
+.validacion-resumen {
+  margin: 0 0 .75rem;
+  font-size: .85rem;
+  color: #555;
+}
