@@ -10,7 +10,7 @@ const path = require('path');
 const { Packer } = require('docx');
 const { construirDocumento } = require('./lib/plantilla');
 
-const SALIDA = path.resolve(__dirname, '..', '..', 'docs', 'manuales');
+const SALIDA = process.env.MANUALES_SALIDA || path.resolve(__dirname, '..', '..', 'docs', 'manuales');
 const cual = process.argv[2];
 
 async function generar(nombre) {

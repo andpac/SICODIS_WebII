@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { BASE, abrirNavegador, esperarCarga, cerrarEmergentes } = require('./comun');
-const especificacion = require('./especificacion');
+const especificacion = require(process.env.CAPTURAS_SPEC ? path.resolve(process.env.CAPTURAS_SPEC) : './especificacion');
 
 const DESTINO = path.resolve(__dirname, '..', '..', '..', 'docs', 'manuales', 'assets', 'capturas');
 const VERDE = '#2E8B57';
@@ -29,6 +29,63 @@ const h = {
     await opcion.click();
     await esperarCarga(page, 1500);
   },
+  /**
+   * Manipula una gráfica Chart.js como lo haría el usuario: oculta series (clic en la leyenda)
+   * y activa el valor emergente de un punto. Guarda en window.__leyenda / window.__tooltip
+   * los rectángulos (coordenadas de documento) para poder numerarlos.
+   */
+  async grafica(page, idxCanvas, { ocultar = [], solo = null, tooltip = null } = {}) {
+    const ok = await page.evaluate(({ idxCanvas, ocultar, solo, tooltip }) => {
+      const canvas = [...document.querySelectorAll('canvas')].filter((c) => c.offsetWidth > 0)[idxCanvas];
+      if (!canvas || !window.ng) return 'sin canvas o sin ng';
+      let chart = null;
+      for (let el = canvas; el && !chart; el = el.parentElement) {
+        const comp = window.ng.getComponent(el);
+        if (!comp) continue;
+        for (const v of Object.values(comp)) {
+          for (const x of (Array.isArray(v) ? v : [v])) {
+            if (x && x.canvas === canvas && x.data && x.legend) { chart = x; break; }
+          }
+          if (chart) break;
+        }
+      }
+      if (!chart) return 'sin instancia de Chart';
+      const norm = (t) => String(t || '').toLowerCase();
+      chart.data.datasets.forEach((d, i) => {
+        const etiqueta = norm(d.label);
+        const ocultarla = solo ? !solo.some((s) => etiqueta.includes(norm(s))) : ocultar.some((s) => etiqueta.includes(norm(s)));
+        if (ocultarla) chart.setDatasetVisibility(i, false);
+      });
+      chart.update('none');
+      const base = canvas.getBoundingClientRect();
+      const ox = base.left + scrollX; const oy = base.top + scrollY;
+      const lg = chart.legend;
+      window.__leyenda = { x: ox + lg.left, y: oy + lg.top, w: lg.width, h: lg.height };
+      if (tooltip) {
+        const di = chart.data.datasets.findIndex((d, i) => chart.isDatasetVisible(i) && norm(d.label).includes(norm(tooltip.serie)));
+        const meta = chart.getDatasetMeta(di);
+        const idx = tooltip.indice < 0 ? meta.data.length + tooltip.indice : tooltip.indice;
+        const pt = meta.data[idx];
+        const yMedio = pt.base !== undefined ? (pt.y + pt.base) / 2 : pt.y;
+        window.__punto = { x: base.left + pt.x, y: base.top + yMedio };
+        window.__chartTooltip = chart;
+      }
+      return 'ok';
+    }, { idxCanvas, ocultar, solo, tooltip });
+    if (ok !== 'ok') console.warn(`   ⚠ grafica(): ${ok}`);
+    if (tooltip) {
+      const p = await page.evaluate(() => window.__punto);
+      if (p) {
+        await page.mouse.move(p.x, p.y);
+        await page.waitForTimeout(700);
+        await page.evaluate(() => {
+          const c = window.__chartTooltip; const tt = c.tooltip; const b = c.canvas.getBoundingClientRect();
+          window.__tooltip = tt && tt.opacity > 0 ? { x: b.left + scrollX + tt.x, y: b.top + scrollY + tt.y, w: tt.width, h: tt.height } : null;
+        });
+      }
+    }
+    await page.waitForTimeout(400);
+  },
   async clic(page, texto) {
     const b = page.locator('button, [role=tab], a.p-button').filter({ hasText: texto }).first();
     await b.click({ timeout: 10000 }).catch((e) => console.warn(`   ⚠ no se pudo hacer clic en «${texto}»: ${e.message.split('\n')[0]}`));
@@ -49,6 +106,7 @@ function resolverEnPagina(spec) {
   };
   function uno(s) {
     if (s.union) return unir(s.union.map(uno));
+    if (s.global) { const g = window[s.global]; return g ? { ...g } : null; }
     if (s.notas) {
       const rotulos = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,strong,b,p,span,div,label')]
         .filter((e) => visible(e) && /^\s*notas?\s*:?\s*$/i.test(e.innerText || ''));
@@ -117,8 +175,9 @@ async function anotar(page, cajas) {
 
 async function capturar(context, cap) {
   const page = await context.newPage();
+  if (cap.altoVentana) await page.setViewportSize({ width: 1440, height: cap.altoVentana });
   try {
-    await page.goto(`${BASE}/${cap.ruta}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(cap.url || `${BASE}/${cap.ruta}`, { waitUntil: 'domcontentloaded' });
     await esperarCarga(page, 2500);
     // Esperar a que desaparezcan los «Cargando…»
     await page.waitForFunction(() => !/Cargando información|Cargando datos/i.test(document.body.innerText), null, { timeout: 90000 }).catch(() => {});
@@ -128,6 +187,13 @@ async function capturar(context, cap) {
       await page.waitForTimeout(1500);
     } else {
       await cerrarEmergentes(page);
+    }
+    if (cap.revelar) {
+      // Recorre la página para disparar las animaciones de aparición (IntersectionObserver).
+      const alto = await page.evaluate(() => document.documentElement.scrollHeight);
+      for (let y = 0; y < alto; y += 500) { await page.evaluate((y) => window.scrollTo(0, y), y); await page.waitForTimeout(250); }
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(1200);
     }
     if (cap.prep) await cap.prep(page, h);
     await page.waitForTimeout(1200); // animaciones de gráficas
@@ -157,7 +223,7 @@ async function capturar(context, cap) {
     // Proporción mínima: evita recortes demasiado angostos
     if (x2 - x1 < 700) { const c = (x1 + x2) / 2; x1 = Math.max(0, c - 350); x2 = Math.min(dims.w, c + 350); }
     const archivo = path.join(DESTINO, `${cap.id}.jpg`);
-    await page.screenshot({ path: archivo, type: 'jpeg', quality: 88, fullPage: true, clip: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 } });
+    await page.screenshot({ path: archivo, type: 'jpeg', quality: 88, fullPage: !cap.altoVentana, clip: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 } });
     console.log(`✔ ${cap.id}  (${Math.round(x2 - x1)}×${Math.round(y2 - y1)}, ${cajas.length}/${cap.anotar.length} anotaciones)`);
   } catch (e) {
     console.error(`✘ ${cap.id}: ${e.message.split('\n')[0]}`);

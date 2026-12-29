@@ -415,6 +415,103 @@ module.exports = [
     anotar: [{ n: 4, sel: 'main, .container, [class*=detalle]', idx: 0 }],
     alto: 1100,
   },
+  // ---------------------------------------------------------------- Uso de filtros y gráficas
+  {
+    id: 'u-filtros-buscador', ruta: 'sgp-eficiencias', altoVentana: 1300,
+    prep: async (page, h) => {
+      await page.locator('.filters-panel p-select').nth(1).click();
+      await page.waitForTimeout(500);
+      await page.locator('.p-select-filter').first().fill('an');
+      await page.waitForTimeout(800);
+    },
+    anotar: [
+      { n: 1, sel: '.filters-panel p-select', idx: 1 },
+      { n: 2, sel: '.p-select-filter' },
+      { n: 3, sel: '.p-select-list-container, .p-select-list', idx: 0 },
+    ],
+    incluir: [{ sel: '.filters-panel' }],
+  },
+  {
+    id: 'u-filtros-multiple', ruta: 'sgp-historico', altoVentana: 1300,
+    prep: async (page) => {
+      await page.locator('.filters-panel p-multiselect').first().click();
+      await page.waitForTimeout(900);
+    },
+    anotar: [
+      { n: 1, sel: '.filters-panel p-multiselect' },
+      { n: 2, sel: '.p-multiselect-header' },
+      { n: 3, sel: '.p-multiselect-list-container, .p-multiselect-list', idx: 0 },
+    ],
+    incluir: [{ sel: '.filters-panel' }],
+  },
+  {
+    id: 'u-grafica-leyenda', ruta: 'sgp-historico',
+    prep: async (page, h) => {
+      await page.locator('canvas').first().scrollIntoViewIfNeeded();
+      await h.grafica(page, 0, { ocultar: ['Educación'], tooltip: { serie: 'Salud', indice: -1 } });
+    },
+    anotar: [
+      { n: 1, global: '__leyenda' },
+      { n: 2, sel: 'canvas', idx: 0 },
+      { n: 3, global: '__tooltip' },
+    ],
+    incluir: [{ sel: 'h3', texto: 'Evolución histórica por participaciones', sube: 'p-card, .p-card' }],
+  },
+  {
+    id: 'u-ejemplo-comparativo', ruta: 'sgp-comparativa',
+    prep: async (page, h) => {
+      await h.elegir(page, 0, '2026');
+      await h.elegir(page, 1, 'Antioquia');
+      await h.elegir(page, 2, 'Medell');
+      await h.elegir(page, 3, 'Cundinamarca');
+      await h.elegir(page, 4, 'Zipaquir');
+      await h.clic(page, 'Aplicar');
+      await page.locator('p-treetable, p-table').first().waitFor({ state: 'visible', timeout: 60000 }).catch(() => {});
+      await h.esperar(page, 2500);
+    },
+    anotar: [
+      { n: 1, ...FILTROS },
+      { n: 2, union: [{ sel: 'canvas', idx: 0, sube: 'p-card' }, { sel: 'canvas', idx: 1, sube: 'p-card' }] },
+      { n: 3, sel: 'tr', texto: 'Total General', idx: 0 },
+      { n: 3, sel: 'tr', texto: 'Total General', idx: 1 },
+      { n: 4, sel: '[role=tab], .p-tab, button', texto: 'Variables Comparadas', min: 8 },
+    ],
+    alto: 1250,
+  },
+  {
+    id: 'u-ejemplo-historico', ruta: 'sgp-historico',
+    prep: async (page, h) => {
+      await h.elegir(page, 0, 'Antioquia');
+      await h.elegir(page, 1, 'Medell');
+      await h.esperar(page, 2500);
+      await page.locator('canvas').first().scrollIntoViewIfNeeded();
+      await h.grafica(page, 0, { solo: ['Educación'], tooltip: { serie: 'Educación', indice: -1 } });
+    },
+    anotar: [
+      { n: 1, ...FILTROS },
+      { n: 2, global: '__leyenda' },
+      { n: 3, global: '__tooltip' },
+      { n: 4, sel: 'p-treetable tr', texto: 'Educación', idx: 0 },
+    ],
+  },
+  {
+    id: 'u-ejemplo-directas', ruta: 'sgr-recaudo-directas',
+    prep: async (page, h) => {
+      await h.elegir(page, 1, 'Meta');
+      await h.elegir(page, 2, 'Puerto Gait');
+      await h.clic(page, 'Aplicar');
+      await h.esperar(page, 3000);
+      await page.locator('button').filter({ hasText: /meses transcurridos/i }).first().click().catch(() => console.warn('   ⚠ sin botón «Ver meses transcurridos»'));
+      await h.esperar(page, 1500);
+    },
+    anotar: [
+      { n: 1, ...FILTROS },
+      { n: 2, sel: '.toggle-meses-btn', idx: 0 },
+      { n: 3, sel: '.graphics-section' },
+      { n: 4, sel: '.table-section' },
+    ],
+    alto: 1300,
+  },
   // ---------------------------------------------------------------- Ayuda
   {
     id: 'u-ayuda-faq', ruta: 'faq',

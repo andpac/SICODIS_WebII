@@ -46,13 +46,13 @@ function repartir(elementos, capacidades) {
 }
 
 /** Lista «ELEMENTOS DEL MÓDULO» (columna derecha). */
-function elementosModulo(elementos, ancho) {
+function elementosModulo(elementos, ancho, rotulo = 'ELEMENTOS DEL MÓDULO') {
   const hijos = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
       shading: { fill: COLOR.ancla, type: ShadingType.CLEAR, color: 'auto' },
       spacing: { after: 140 },
-      children: [new TextRun({ text: 'ELEMENTOS DEL MÓDULO', bold: true, color: 'FFFFFF', size: 20 })],
+      children: [new TextRun({ text: rotulo, bold: true, color: 'FFFFFF', size: 20 })],
     }),
   ];
   elementos.forEach((e, i) => {
@@ -119,7 +119,7 @@ function modulo(cfg) {
         cantSplit: true,
         children: [
           celda(figura, izq, { bordes: T.SIN_BORDES, margenes: { top: 0, bottom: 0, left: 0, right: 200 } }),
-          elementosModulo(elementos, der),
+          elementosModulo(elementos, der, cfg.rotulo),
         ],
       }),
     ], [izq, der], { sinBordes: true }));
@@ -182,6 +182,7 @@ add(
   VINETA('Consultar la distribución de recursos del Sistema General de Participaciones (SGP).'),
   VINETA('Consultar la distribución, el presupuesto y el recaudo del Sistema General de Regalías (SGR).'),
   VINETA('Consultar la regionalización del Presupuesto General de la Nación (PGN).'),
+  VINETA('Usar los filtros y las gráficas, con ejemplos de comparación de datos.'),
   VINETA('Usar el Geovisor de recursos y el módulo de Ayuda.'),
   VINETA('Ingresar y operar los módulos de Administración (usuarios autorizados).'),
   H2('Objetivo'),
@@ -190,6 +191,7 @@ add(
   H2('Alcance'),
   P('Este manual comprende la descripción de la estructura general de SICODIS, la navegación por la página principal y el funcionamiento de los módulos disponibles. En particular, incluye:'),
   VINETA('Descripción de la página principal y sus componentes.'),
+  VINETA('Funcionamiento de los filtros y de las gráficas, ejemplos prácticos y guía de filtros representativos.'),
   VINETA('Uso del Geovisor de recursos.'),
   VINETA('Navegación por los módulos del SGP, del SGR y de regionalización del PGN.'),
   VINETA('Inicio de sesión y módulos de Administración: configuración, carga de insumos, parámetros y ejecución de la distribución del SGR, e Instrucción de Abono a Cuenta (IAC).'),
@@ -264,6 +266,137 @@ add(
 );
 
 // 3. GEOVISOR -----------------------------------------------------------------
+// 3. USO DE FILTROS Y GRÁFICAS --------------------------------------------------
+add(
+  H1('Uso de filtros y gráficas'),
+  P('Cómo funcionan los filtros y las gráficas de SICODIS, con una guía para escoger filtros representativos y ejemplos prácticos de comparación de datos.'),
+  H2('Cómo funcionan los filtros', { salto: false }),
+  P('Los filtros delimitan el periodo (vigencia, bienio o meses), el territorio (departamento, municipio o entidad) y, según el reporte, la fuente, el sector, el beneficiario o la asignación. Tarjetas, gráficas, tablas y descargas corresponden siempre a la combinación seleccionada.'),
+  H3('Tipos de filtro'),
+  TABLA(['Tipo', 'Cómo se usa', 'Dónde se encuentra'], [
+    ['Lista desplegable', 'Haga clic en el campo y seleccione una opción; con la lista abierta, escriba las primeras letras para ubicarla.', 'Vigencia, bienio, departamento, municipio, fuente.'],
+    ['Lista con buscador', 'Escriba parte del nombre en el cuadro de búsqueda; la lista muestra solo las coincidencias.', 'SGP Eficiencias (departamento y municipio) y Resguardos indígenas (resguardo).'],
+    ['Selección múltiple', 'Marque las casillas de interés; la del encabezado marca o quita todas. El campo resume la selección («6 vigencias seleccionadas»).', 'SGP Histórico (vigencias) y SGR Administración y SSEC (asignaciones, conceptos).'],
+    ['Rango de periodo', 'Indique el periodo inicial (Desde) y el final (Hasta).', 'SGR Recaudo mensual.'],
+    ['Filtro obligatorio', 'Marcado con asterisco (*); sin él la consulta no se ejecuta.', 'SGP Ficha municipal.'],
+  ], [2300, 5600, ANCHO - 7900]),
+  H3('Filtros en cascada'),
+  P('Los filtros territoriales dependen unos de otros: la lista de municipios solo se habilita y se carga después de elegir un departamento, y contiene únicamente los municipios de ese departamento. Si cambia el departamento, el municipio vuelve a «Todos». En los reportes comparativos la cascada se repite para cada entidad (Departamento 1 → Municipio 1, Departamento 2 → Municipio 2).'),
+  VINETA('**«Todos»** muestra el consolidado del nivel superior: con departamento y municipio en «Todos», el reporte presenta el total nacional; con un departamento y municipio en «Todos», el total del departamento.'),
+  VINETA('En algunos reportes la lista de municipios incluye la gobernación del departamento como primera opción, para consultar los recursos asignados al departamento como entidad.'),
+  VINETA('**Limpiar filtros** restablece los valores iniciales del reporte (por lo general, la vigencia más reciente y el consolidado nacional).'),
+  H3('Cuándo se actualiza la consulta'),
+  P('Según el reporte, la información se actualiza en cuanto se cambia un filtro o solo cuando se confirma la selección con un botón:'),
+  TABLA(['Comportamiento', 'Reportes'], [
+    ['**Inmediato:** la página se actualiza al cambiar cualquier filtro.', 'SGP Resumen, Documentos y anexos, Detalle presupuestal e Histórico; SGR Resumen, Administración y SSEC y Comparativo.'],
+    ['**Con botón Aplicar / Aplicar filtros:** puede ajustar varios filtros y luego confirmar.', 'SGP Tablero comparativo, Resguardos indígenas, Eficiencias y Ficha municipal; SGR Recaudo mensual, Recaudo directas, Recaudo frente a presupuesto, Plan de recursos y Plan bienal de caja; Geovisor (Aplicar filtro).'],
+    ['**Con botón Actualizar.**', 'PGN Regionalización programación, Regionalización seguimiento e Inversión por sector, entidad y proyecto.'],
+  ], [4300, ANCHO - 4300]),
+  ESPACIO(100),
+  NOTA(['En los reportes con botón **Aplicar**, si cambia un filtro y no confirma, la información en pantalla sigue correspondiendo a la consulta anterior. Verifique siempre que los valores de los filtros coincidan con lo que muestran las gráficas y tablas.', 'Revise la **fecha de actualización** y la **fecha de corte** que aparecen bajo el encabezado de cada reporte: indican hasta cuándo está cargada la información.'], ANCHO, 'importante'),
+);
+add(modulo({
+  sistema: 'Filtros', titulo: 'Lista con buscador', captura: 'u-filtros-buscador',
+  proposito: 'Las listas largas (departamentos, municipios o resguardos) incluyen un cuadro de búsqueda para encontrar rápidamente la opción deseada. El ejemplo corresponde al filtro Departamento de SGP Eficiencias.',
+  elementos: [
+    { titulo: 'Campo del filtro', texto: 'Haga clic sobre el campo para desplegar la lista de opciones.' },
+    { titulo: 'Cuadro de búsqueda', texto: 'Escriba parte del nombre. En el ejemplo, al escribir «an» la lista se reduce a Antioquia, Atlántico, Casanare, Norte de Santander y San Andrés y Providencia.' },
+    { titulo: 'Opciones filtradas', texto: 'Seleccione la opción con un clic. Para volver a ver todas las opciones, borre el texto del cuadro de búsqueda.' },
+  ],
+}));
+add(modulo({
+  sistema: 'Filtros', titulo: 'Selección múltiple', captura: 'u-filtros-multiple',
+  proposito: 'Algunos filtros permiten escoger varias opciones a la vez, por ejemplo las vigencias que se comparan en SGP Histórico. La gráfica y la tabla muestran solo las opciones marcadas.',
+  elementos: [
+    { titulo: 'Resumen de la selección', texto: 'El campo indica cuántas opciones están marcadas (por ejemplo, «6 vigencias seleccionadas»). Haga clic para abrir la lista.' },
+    { titulo: 'Encabezado de la lista', texto: 'La casilla del encabezado marca o desmarca todas las opciones; el cuadro de búsqueda filtra la lista.' },
+    { titulo: 'Casillas por opción', texto: 'Marque o desmarque cada vigencia. Para comparar pocos años, deje marcados solo los de interés; para ver tendencias, marque un periodo continuo.' },
+  ],
+}));
+add(
+  H2('Interacción con las gráficas y tablas', { salto: true }),
+  P('Las gráficas permiten consultar el dato exacto de cada barra o punto y ocultar series para enfocar el análisis.'),
+  TABLA(['Acción', 'Cómo hacerlo', 'Para qué sirve'], [
+    ['Ver el valor exacto', 'Pase el cursor sobre una barra, punto o porción (en pantallas táctiles, tóquela).', 'Un recuadro emergente muestra serie, periodo y valor; en gráficas apiladas, cada componente.'],
+    ['Ocultar o mostrar una serie', 'Haga clic en su nombre en la leyenda: la serie desaparece y el nombre queda tachado; otro clic la muestra.', 'Aislar una participación o sector; el eje se ajusta a las series visibles.'],
+    ['Etiquetas y velocímetros', 'Algunas gráficas muestran el valor sobre cada barra; los velocímetros, el porcentaje de avance frente al total.', 'Leer magnitudes y niveles de avance de un vistazo.'],
+    ['Ver meses transcurridos', 'En SGR Recaudo directas, el botón alterna entre «Ver meses transcurridos» y «Ver todos los meses».', 'Limitar la gráfica al periodo con recaudo disponible.'],
+    ['Navegar el mapa', 'En el Geovisor: rueda del mouse o botones + y − para acercar; arrastre para desplazarse; clic en un departamento para ver su detalle.', 'Explorar la información territorial.'],
+  ], [2400, 4900, ANCHO - 7300]),
+  ESPACIO(100),
+  TABLA(['Acción en tablas', 'Cómo hacerlo'], [
+    ['Expandir o contraer', 'Use el botón ▸ / ▾ de la fila para ver u ocultar el detalle (por ejemplo, las asignaciones de un concepto de gasto).'],
+    ['Desplazarse y paginar', 'Use las barras de desplazamiento vertical y horizontal y, en tablas paginadas (Recaudo mensual, documentos de distribución), los controles de página.'],
+  ], [2600, ANCHO - 2600]),
+  ESPACIO(100),
+  NOTA('**Exportar / Descargar Excel** descarga la consulta según los filtros aplicados. Ocultar series solo cambia la visualización: no altera filtros, tablas ni descargas, y al cambiar los filtros la gráfica vuelve a mostrar todas las series.', ANCHO, 'nota'),
+);
+add(modulo({
+  sistema: 'Gráficas', titulo: 'Ocultar series y consultar valores', captura: 'u-grafica-leyenda',
+  proposito: 'Ejemplo en la gráfica «Evolución histórica por participaciones» de SGP Histórico: se ocultó la participación de Educación para observar mejor las demás y se consultó el valor de 2026.',
+  elementos: [
+    { titulo: 'Leyenda', texto: 'Cada nombre corresponde a una serie. Al hacer clic sobre «Educación» la serie se oculta y su nombre aparece tachado; un nuevo clic la muestra otra vez.' },
+    { titulo: 'Gráfica ajustada', texto: 'Al ocultar la serie de mayor valor, el eje vertical se ajusta y las demás participaciones (salud, agua potable, propósito general y asignaciones especiales) se aprecian con mayor detalle.' },
+    { titulo: 'Valor emergente', texto: 'Al pasar el cursor sobre la barra de 2026 se muestra el valor de cada participación visible en esa vigencia.' },
+  ],
+}));
+add(
+  H2('Selección de filtros representativos', { salto: true }),
+  P('La siguiente guía orienta sobre qué reporte consultar y qué filtros seleccionar según la pregunta que se quiera responder.'),
+  TABLA(['Pregunta', 'Reporte', 'Filtros sugeridos'], [
+    ['¿Cuánto asignó el SGP a mi municipio?', 'SGP / Documentos y anexos', 'Vigencia actual, departamento y municipio.'],
+    ['¿Cuánto se le ha girado al municipio?', 'SGP / Detalle presupuestal', 'Vigencia, departamento y municipio.'],
+    ['¿Cómo ha evolucionado su SGP?', 'SGP / Histórico', 'Vigencias continuas, departamento y municipio.'],
+    ['¿Cómo se compara con otro municipio?', 'SGP / Tablero comparativo', 'Vigencia y dos municipios de categoría similar.'],
+    ['¿Qué explica su asignación?', 'SGP / Ficha municipal', 'Departamento y municipio.'],
+    ['¿Cuánto recibe un resguardo indígena?', 'SGP / Resguardos indígenas', 'Vigencia, departamento, municipio y resguardo.'],
+    ['¿Cómo va el recaudo del SGR?', 'SGR / Recaudo frente a presupuesto', 'Bienio actual; «Todos» o la entidad de interés.'],
+    ['¿Cómo va el recaudo de directas?', 'SGR / Recaudo directas', 'Bienio, departamento y municipio productor.'],
+    ['¿Cuánto SGR se proyecta a diez años?', 'SGR / Plan de recursos', 'Periodo vigente, beneficiarios y departamento.'],
+    ['¿Cómo se comparan dos entidades del SGR?', 'SGR / Comparativo', 'Bienio y dos entidades beneficiarias.'],
+    ['¿Cuánta inversión del PGN se regionalizó?', 'PGN / Regionalización programación', 'Vigencia y departamento.'],
+    ['¿Cuánto se ha comprometido del PGN?', 'PGN / Regionalización seguimiento', 'Vigencia, región o departamento.'],
+    ['¿Cómo se distribuyen en el territorio?', 'Geovisor', 'Vigencia y fuentes de interés.'],
+  ], [3700, 3700, ANCHO - 7400], { tam: 17 }),
+  ESPACIO(100),
+  NOTA([
+    'Empiece por el consolidado nacional («Todos») y luego acote al departamento o municipio.',
+    'Para comparar en el tiempo, use vigencias completas y, en SGP Histórico, los precios constantes.',
+    'Para comparar entidades, elija municipios de categoría similar y revise las variables comparadas.',
+  ], ANCHO, 'tip'),
+);
+add(modulo({
+  sistema: 'Ejemplo', titulo: 'Ejemplo 1: comparar el SGP de dos municipios', captura: 'u-ejemplo-comparativo', rotulo: 'PASO A PASO',
+  proposito: 'Se compara la distribución del SGP 2026 de Medellín (Antioquia) y Zipaquirá (Cundinamarca) en SGP / Tablero comparativo.',
+  elementos: [
+    { titulo: 'Seleccione los filtros', texto: 'Vigencia 2026; Departamento Antioquia y Municipio Medellín; Departamento 2 Cundinamarca y Municipio 2 Zipaquirá. Luego haga clic en **Aplicar**.' },
+    { titulo: 'Compare la composición', texto: 'Las gráficas muestran la distribución por concepto de cada municipio. Fíjese en la proporción entre conceptos más que en el monto, porque las escalas de los ejes son distintas.' },
+    { titulo: 'Lea la fila Total General', texto: 'Muestra el total de cada vigencia y la variación en pesos y en porcentaje frente a la vigencia anterior. Así se compara el ritmo de crecimiento de los dos municipios aunque sus montos sean muy diferentes.' },
+    { titulo: 'Revise las variables', texto: 'La pestaña **Variables comparadas** presenta las variables de distribución (población, pobreza, matrícula, entre otras) que ayudan a explicar las diferencias.' },
+  ],
+}));
+add(modulo({
+  sistema: 'Ejemplo', titulo: 'Ejemplo 2: aislar una participación en el histórico', captura: 'u-ejemplo-historico', rotulo: 'PASO A PASO',
+  proposito: 'Se analiza la evolución de la participación para Educación de Medellín en SGP / Histórico, ocultando las demás participaciones de la gráfica.',
+  elementos: [
+    { titulo: 'Seleccione los filtros', texto: 'Mantenga las vigencias de interés en el selector múltiple y escoja Departamento Antioquia y Municipio Medellín. La consulta se actualiza de inmediato.' },
+    { titulo: 'Oculte las demás series', texto: 'En la leyenda, haga clic sobre Salud, Agua Potable, Propósito General y Asignaciones Especiales. Quedan tachadas y la gráfica muestra solo Educación.' },
+    { titulo: 'Consulte el valor', texto: 'Pase el cursor sobre la barra de la vigencia de interés para ver el valor exacto.' },
+    { titulo: 'Confirme en la tabla', texto: 'La fila Educación de la tabla presenta los mismos valores por vigencia, que se pueden descargar en Excel.' },
+  ],
+}));
+add(modulo({
+  sistema: 'Ejemplo', titulo: 'Ejemplo 3: recaudo de asignaciones directas frente al PBC', captura: 'u-ejemplo-directas', rotulo: 'PASO A PASO',
+  proposito: 'Se revisa el recaudo de asignaciones directas de Puerto Gaitán (Meta), municipio productor de hidrocarburos, frente a lo proyectado en el Plan Bienal de Caja, en SGR / Recaudo directas.',
+  elementos: [
+    { titulo: 'Seleccione los filtros', texto: 'Bienio 2025 - 2026, Departamento Meta y Municipio Puerto Gaitán; haga clic en **Aplicar filtros**.' },
+    { titulo: 'Limite el periodo', texto: 'Use **Ver meses transcurridos** para ver solo los meses con recaudo; el botón cambia a «Ver todos los meses» para volver a la vista completa.' },
+    { titulo: 'Compare recaudo y PBC', texto: 'Cada gráfica (minería e hidrocarburos) muestra la línea del PBC frente a la del recaudo. Un recaudo por debajo de la proyección indica menores ingresos que los previstos; en el ejemplo, el municipio recibe recursos principalmente por hidrocarburos.' },
+    { titulo: 'Revise el detalle mensual', texto: 'La tabla presenta, mes a mes, el PBC y el recaudo por sector para el 20 % de asignaciones directas y el 5 % de asignaciones directas anticipadas; descárguela con **Descargar Excel**.' },
+  ],
+}));
+
+// 4. GEOVISOR ----------------------------------------------------------------
 add(H1('Geovisor de recursos'));
 add(modulo({
   sistema: 'Geovisor', titulo: 'Geovisor de recursos', captura: 'u-geovisor', salto: false,
@@ -780,7 +913,7 @@ module.exports = {
   cambios: [
     { version: '2', fecha: '18-08-2026', descripcion: 'Se modifica según la nueva versión del sistema SICODIS.', responsable: 'Subdirección de Distribución de Recursos Territoriales' },
     { version: '3', fecha: '09-2026', descripcion: 'Se incluyen en el módulo SGR los subtemas Comparativo y Resumen; se actualizan colores y diagramación.', responsable: 'Subdirección de Distribución de Recursos Territoriales' },
-    { version: '4', fecha: '12-2026', descripcion: 'Se rehace el documento con portada, control de cambios, tabla de contenido, encabezado y pie institucionales. Se incorporan Geovisor, Resguardos indígenas, Eficiencias, Ficha municipal, Variables comparadas, Mapa del sitio, banner de alertas y el capítulo de Administración (inicio de sesión, configuración, carga de insumos, parámetros y ejecución de la distribución del SGR e IAC). Se actualizan Plan de recursos y Plan bienal de caja (descarga Excel, nota por bienio) y se incorporan capturas anotadas de todos los módulos.', responsable: 'Subdirección de Distribución de Recursos Territoriales' },
+    { version: '4', fecha: '12-2026', descripcion: 'Se rehace el documento con portada, control de cambios, tabla de contenido, encabezado y pie institucionales. Se incorporan el capítulo «Uso de filtros y gráficas» (tipos de filtro, cascada, interacción con gráficas, guía de filtros representativos y tres ejemplos prácticos), Geovisor, Resguardos indígenas, Eficiencias, Ficha municipal, Variables comparadas, Mapa del sitio, banner de alertas y el capítulo de Administración (inicio de sesión, configuración, carga de insumos, parámetros y ejecución de la distribución del SGR e IAC). Se actualizan Plan de recursos y Plan bienal de caja (descarga Excel, nota por bienio) y se incorporan capturas anotadas de todos los módulos.', responsable: 'Subdirección de Distribución de Recursos Territoriales' },
   ],
   firmas: [
     { rol: 'Elaboró', personas: [{ nombre: 'Johanna Gutiérrez', cargo: 'Profesional Especializado' }] },
@@ -795,7 +928,7 @@ module.exports = {
         { nombre: 'Andrés Corredor', cargo: 'Asesor' },
         { nombre: 'Yenny Camargo', cargo: 'Contratista' },
         { nombre: 'Ivonne Serrano', cargo: 'Contratista' },
-        { nombre: 'Jacqueline Andrade', cargo: 'Subdirectora de Distribución de Recursos Territoriales (E)' },
+        { nombre: 'Jorge Eduardo Martínez', cargo: 'Subdirector de Distribución de Recursos Territoriales' },
       ],
     },
     { rol: 'Aprobó', personas: [{ nombre: 'Jacqueline Andrade', cargo: 'Directora de Programación de Inversiones Públicas' }] },
