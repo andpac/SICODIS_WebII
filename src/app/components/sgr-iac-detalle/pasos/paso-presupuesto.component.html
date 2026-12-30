@@ -1,0 +1,68 @@
+<section class="paso-determinaciones" aria-label="Presupuesto del bienio">
+
+  <header class="paso-header">
+    <div class="paso-titulo">
+      <i class="pi pi-table" aria-hidden="true"></i>
+      <div>
+        <h3>Presupuesto del bienio {{ bienio }}</h3>
+        <p class="paso-subtitulo">
+          Valor por beneficiario y concepto. Define la participación de cada entidad y lo comparten todas las IAC de la vigencia.
+        </p>
+      </div>
+    </div>
+
+    <button pButton type="button" label="Descargar plantilla" icon="pi pi-download"
+            class="p-button-secondary p-button-sm" (click)="descargarPlantilla()"></button>
+  </header>
+
+  <div class="bloque cargue-activo" *ngIf="presupuesto as p">
+    <div class="archivo-linea">
+      <i class="pi pi-file-excel" aria-hidden="true"></i>
+      <span class="archivo-nombre">{{ p.nombreArchivo }}</span>
+      <span class="archivo-meta">cargado el {{ p.fechaCargue | date:'dd/MM/yyyy HH:mm' }} por {{ p.usuarioCargue }}</span>
+    </div>
+    <dl class="totales">
+      <div><dt>Registros</dt><dd>{{ p.filas.length | numberFormat }}</dd></div>
+      <div class="destacado"><dt>Total</dt><dd>{{ total | numberFormat }}</dd></div>
+    </dl>
+  </div>
+
+  <div class="bloque sin-cargue" *ngIf="!presupuesto && !cargando">
+    <i class="pi pi-info-circle" aria-hidden="true"></i>
+    <span>Aún no hay presupuesto cargado para {{ bienio }}.</span>
+  </div>
+
+  <div class="bloque cargue-nuevo" *ngIf="!soloLectura">
+    <div class="bloque-header">
+      <h4>{{ presupuesto ? 'Reemplazar presupuesto' : 'Cargar presupuesto' }}</h4>
+    </div>
+
+    <div class="selector">
+      <app-selector-archivo label="Seleccionar archivo…" styleClass="p-button-primary p-button-sm"
+                            accept=".xlsx" [extensiones]="['xlsx']" [disabled]="procesando"
+                            ariaLabel="Seleccionar archivo del presupuesto del bienio"
+                            (archivoSeleccionado)="onArchivoSeleccionado($event)"
+                            (archivoRechazado)="error($event)">
+      </app-selector-archivo>
+      <span class="selector-ayuda">
+        <i class="pi pi-info-circle" aria-hidden="true"></i>
+        El archivo se valida y se guarda en este navegador.
+      </span>
+    </div>
+
+    <div class="estado-validando" *ngIf="procesando" aria-live="polite">
+      <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Validando el presupuesto…
+    </div>
+
+    <div class="resultado resultado-error" *ngIf="errores.length" role="alert">
+      <div class="resultado-header">
+        <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+        <span class="resultado-titulo">El archivo tiene errores y no se cargó</span>
+        <span class="resultado-archivo">{{ archivoConErrores }}</span>
+      </div>
+      <ul class="hallazgos">
+        <li *ngFor="let e of errores">{{ e }}</li>
+      </ul>
+    </div>
+  </div>
+</section>

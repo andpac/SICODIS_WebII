@@ -14,8 +14,7 @@
 
     <button pButton type="button" label="Descargar plantilla" icon="pi pi-download"
             class="p-button-secondary p-button-sm"
-            [disabled]="!descargasDisponibles"
-            [pTooltip]="descargasDisponibles ? 'Descargar la plantilla oficial' : 'Disponible cuando el backend esté integrado'"
+            [disabled]="!definicion"
             (click)="descargarPlantillaOficial()"></button>
   </header>
 
@@ -42,6 +41,12 @@
       <div><dt>AD 20 % OxR SFF</dt><dd>{{ activo.resumen.totalAd20OxrSff | numberFormat }}</dd></div>
       <div><dt>AD 5 % OxR SFF</dt><dd>{{ activo.resumen.totalAd5OxrSff | numberFormat }}</dd></div>
       <div><dt>Descuentos</dt><dd>{{ activo.resumen.totalDescuentos | numberFormat }}</dd></div>
+      <div *ngIf="activo.resumen.totalADistribuirNoAforado">
+        <dt>AD 20 % no aforados</dt><dd>{{ activo.resumen.totalAd20NoAforado | numberFormat }}</dd>
+      </div>
+      <div *ngIf="activo.resumen.totalADistribuirNoAforado">
+        <dt>AD 5 % no aforados</dt><dd>{{ activo.resumen.totalAd5NoAforado | numberFormat }}</dd>
+      </div>
       <div *ngIf="activo.resumen.totalFuncionamiento !== undefined">
         <dt>Funcionamiento</dt><dd>{{ activo.resumen.totalFuncionamiento | numberFormat }}</dd>
       </div>
@@ -127,6 +132,12 @@
         <div><dt>AD 20 % OxR SFF</dt><dd>{{ r.totalAd20OxrSff | numberFormat }}</dd></div>
         <div><dt>AD 5 % OxR SFF</dt><dd>{{ r.totalAd5OxrSff | numberFormat }}</dd></div>
         <div><dt>Descuentos</dt><dd>{{ r.totalDescuentos | numberFormat }}</dd></div>
+      <div *ngIf="r.totalADistribuirNoAforado">
+        <dt>AD 20 % no aforados</dt><dd>{{ r.totalAd20NoAforado | numberFormat }}</dd>
+      </div>
+      <div *ngIf="r.totalADistribuirNoAforado">
+        <dt>AD 5 % no aforados</dt><dd>{{ r.totalAd5NoAforado | numberFormat }}</dd>
+      </div>
         <div *ngIf="r.totalFuncionamiento !== undefined">
           <dt>Funcionamiento</dt><dd>{{ r.totalFuncionamiento | numberFormat }}</dd>
         </div>

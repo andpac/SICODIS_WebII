@@ -14,6 +14,7 @@ import { cargarWorkbook } from './exceljs-loader';
 import {
   CampoPlantilla,
   DefinicionPlantilla,
+  FilaDeterminacion,
   ResumenValidacionDeterminaciones,
 } from '../models/sgr-iac.models';
 
@@ -83,6 +84,8 @@ export interface ResultadoPrevalidacion {
   resumen: ResumenValidacionDeterminaciones;
   /** Log íntegro con marca de tiempo por línea, como el `.txt` del legado. */
   log: string;
+  /** Detalle por beneficiario; solo es utilizable si el resumen no tiene errores. */
+  filas: FilaDeterminacion[];
 }
 
 /**
@@ -184,14 +187,14 @@ export async function validarPlantillaDeterminaciones(
   if (!hoja) {
     const disponibles = libro.worksheets.map(h => h.name).join(', ');
     registrarError(`El archivo no contiene la hoja "${definicion.hoja}". Hojas encontradas: ${disponibles || 'ninguna'}.`);
-    return { resumen: construirResumen(definicion, totales, 0, errores, erroresOmitidos), log: bitacora.join('\n') };
+    return { resumen: construirResumen(definicion, totales, 0, errores, erroresOmitidos), log: bitacora.join('\n'), filas: [] };
   }
 
   const campoCodigo = definicion.campos.find(c => c.codCampo === COD_CAMPO.codigoDane);
   const campoEntidad = definicion.campos.find(c => c.codCampo === COD_CAMPO.entidad);
   if (!campoCodigo) {
     registrarError('La definición de la plantilla no declara la columna del código DANE. Contacte al administrador.');
-    return { resumen: construirResumen(definicion, totales, 0, errores, erroresOmitidos), log: bitacora.join('\n') };
+    return { resumen: construirResumen(definicion, totales, 0, errores, erroresOmitidos), log: bitacora.join('\n'), filas: [] };
   }
 
   const camposValor: CampoPlantilla[] = definicion.campos.filter(
@@ -201,6 +204,7 @@ export async function validarPlantillaDeterminaciones(
   bitacora.push(`${marca()} - Hoja "${definicion.hoja}" localizada. Fila inicial: ${definicion.filaInicial}. Columna del código: ${campoCodigo.columna}.`);
 
   const clavesVistas = new Set<string>();
+  const filas: FilaDeterminacion[] = [];
 
   for (let fila = definicion.filaInicial; fila <= hoja.rowCount; fila++) {
     const registro = hoja.getRow(fila);
@@ -221,6 +225,7 @@ export async function validarPlantillaDeterminaciones(
     const entidad = campoEntidad
       ? String(valorCelda(registro.getCell(campoEntidad.columna).value) ?? '').trim()
       : '';
+    const valores: Record<string, string> = {};
 
     for (const campo of camposValor) {
       const clave = `${codigoDane}-${campo.codCampo}`;
@@ -245,7 +250,10 @@ export async function validarPlantillaDeterminaciones(
       }
 
       totales[campo.codCampo] = (totales[campo.codCampo] ?? 0) + centavos;
+      if (centavos > 0) { valores[campo.codCampo] = (centavos / 100).toFixed(2); }
     }
+
+    if (Object.keys(valores).length) { filas.push({ codigoDane, entidad, valores }); }
   }
 
   if (erroresOmitidos > 0) {
@@ -256,6 +264,7 @@ export async function validarPlantillaDeterminaciones(
   return {
     resumen: construirResumen(definicion, totales, totalRegistros, errores, erroresOmitidos),
     log: bitacora.join('\n'),
+    filas,
   };
 }
 

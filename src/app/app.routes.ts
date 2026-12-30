@@ -1,3 +1,4 @@
+import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 import { HomeComponent } from './components/home/home.component';
 import { NotFoundComponent } from './components/not-found/not-found.component';
@@ -23,6 +24,7 @@ import { SgrEjecucionDistribucionComponent } from './components/sgr-ejecucion-di
 import { SgrParametrosDistribucionComponent } from './components/sgr-parametros-distribucion/sgr-parametros-distribucion.component';
 import { SgrIacComponent } from './components/sgr-iac/sgr-iac.component';
 import { SgrIacDetalleComponent } from './components/sgr-iac-detalle/sgr-iac-detalle.component';
+import { SgrIacService } from './services/sgr-iac.service';
 import { SgrRecaudoDirectasComponent } from './components/sgr-recaudo-directas/sgr-recaudo-directas.component';
 import { SgrMontosCorrientesConstantesComponent } from './components/sgr-montos-corrientes-constantes/sgr-montos-corrientes-constantes.component';
 import { PgnInversionPorSectorComponent } from './components/pgn-inversion-por-sector/pgn-inversion-por-sector.component';
@@ -40,6 +42,9 @@ import { AccesoNoAutorizadoComponent } from './components/acceso-no-autorizado/a
 import { authGuard } from './guards/auth.guard';
 import { paginaGuard } from './guards/pagina.guard';
 
+/** Recupera las IAC guardadas en el navegador antes de abrir sus pantallas. */
+const restaurarIac = () => inject(SgrIacService).restaurar();
+
 export const routes: Routes = [
     { path: '', component: HomeComponent },
     // SGR
@@ -56,8 +61,8 @@ export const routes: Routes = [
     { path: 'sgr-ejecucion-distribucion',     component: SgrEjecucionDistribucionComponent, canActivate: [authGuard, paginaGuard], data: { breadcrumb: 'SGR — Ejecución de la Distribución', permiso: 'SGR_EJECUCION_DISTRIBUCION:VER' } },
     { path: 'sgr-parametros-distribucion',    component: SgrParametrosDistribucionComponent, canActivate: [authGuard, paginaGuard], data: { breadcrumb: 'SGR — Parámetros de la Distribución', permiso: 'SGR_PARAMETROS_DISTRIBUCION:VER' } },
     // IAC transaccional.
-    { path: 'sgr-iac',                        component: SgrIacComponent,                   canActivate: [authGuard, paginaGuard], data: { breadcrumb: 'SGR — Instrucción de Abono a Cuenta', permiso: 'SGR_IAC:VER' } },
-    { path: 'sgr-iac/:id',                    component: SgrIacDetalleComponent,            canActivate: [authGuard, paginaGuard], data: { breadcrumb: 'SGR — IAC · Detalle', permiso: 'SGR_IAC:VER' } },
+    { path: 'sgr-iac',                        component: SgrIacComponent,                   canActivate: [authGuard, paginaGuard], resolve: { estadoIac: restaurarIac }, data: { breadcrumb: 'SGR — Instrucción de Abono a Cuenta', permiso: 'SGR_IAC:VER' } },
+    { path: 'sgr-iac/:id',                    component: SgrIacDetalleComponent,            canActivate: [authGuard, paginaGuard], resolve: { estadoIac: restaurarIac }, data: { breadcrumb: 'SGR — IAC · Detalle', permiso: 'SGR_IAC:VER' } },
     { path: 'sgr-recaudo-directas',           component: SgrRecaudoDirectasComponent,                      data: { breadcrumb: 'SGR — Recaudo Directas' } },
     { path: 'sgr-montos-corrientes-constantes', component: SgrMontosCorrientesConstantesComponent,         data: { breadcrumb: 'SGR — Montos Corrientes y Constantes' } },
     { path: 'sgr-plan-recursos',              component: SgrPlanBienalRecursosComponent,                   data: { breadcrumb: 'SGR — Plan de Recursos' } },

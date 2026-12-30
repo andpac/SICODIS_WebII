@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable, delay, of, throwError } from 'rxjs';
 
@@ -10,26 +10,47 @@ import {
   EstadoFunFis,
   EstadoInsumosIac,
   EstadoPaso,
+  FilaDeterminacion,
   IacResumen,
   InsumoMhcp,
   NuevaIacRequest,
   OpcionCatalogo,
   ParticipanteIac,
   PARTICIPANTES,
+  PresupuestoIac,
   RespuestaIac,
   ResultadoCalculoIac,
   ResumenEntidadIac,
   ResumenValidacionDeterminaciones,
   ReporteVariaciones,
 } from '../models/sgr-iac.models';
+import { construirResultadoIac } from '../utils/iac-resultado';
 import { generarReporteVariaciones } from '../utils/variaciones-iac';
+import { almacenDisponible, guardarEstado, leerEstado } from './sgr-iac-almacen';
+
+/** Tipo de IAC que cubre el motor local. */
+const TIPO_IAC_CORRIENTE = 1;
+
+/** Estado completo que se guarda en el navegador. */
+interface EstadoGuardado {
+  iacs: IacResumen[];
+  insumosMhcp: Map<number, InsumoMhcp>;
+  cargues: Map<string, CargueDeterminaciones[]>;
+  funFisAplica: Map<number, boolean>;
+  resultados: Map<number, ResultadoCalculoIac>;
+  logs: Map<number, string>;
+  presupuestos: Map<number, PresupuestoIac>;
+  secuenciaIac: number;
+  secuenciaArchivo: number;
+}
 
 /**
  * Servicio de la Instrucción de Abono a Cuenta (IAC) del SGR.
  *
  * Mientras el backend no exponga `/sgr/iac/*` (ver §3.5 de
- * `docs/planes/PLAN_SGR_IAC_TRANSACCIONAL.md`), todo el estado vive en memoria
- * con `simularIac = true`. Las rutas reales ya están declaradas en `RUTAS` para
+ * `docs/planes/PLAN_SGR_IAC_TRANSACCIONAL.md`), con `simularIac = true` el
+ * estado se guarda en el navegador (IndexedDB) y la IAC la calcula el motor local
+ * `motor-sgr/iac.ts`, réplica de `sp_SGR_IAC_CA_CalcularIAC`. Las rutas reales ya están declaradas en `RUTAS` para
  * que la integración sea sustitución y no reescritura; cuando el contrato se
  * cierre, las llamadas HTTP se trasladan a `sicodis-api.service.ts`, que es el
  * servicio único de API del proyecto.
@@ -79,6 +100,7 @@ export class SgrIacService {
   private funFisAplica = new Map<number, boolean>();
   private resultados = new Map<number, ResultadoCalculoIac>();
   private logs = new Map<number, string>();                        // idArchivo → log de validación
+  private presupuestos = new Map<number, PresupuestoIac>();        // idVigencia → presupuesto del bienio
   private secuenciaIac = 0;
   private secuenciaArchivo = 0;
 
@@ -86,6 +108,48 @@ export class SgrIacService {
     if (this.simularIac) {
       this.sembrarDatos();
     }
+  }
+
+  // ===================== Persistencia en el navegador =====================
+
+  /** Verdadero si el último intento de guardar o recuperar el estado falló. */
+  readonly errorPersistencia = signal(false);
+
+  private restauracion: Promise<void> | null = null;
+  private escritura: Promise<void> = Promise.resolve();
+
+  /** Recupera el estado guardado. Las rutas de la IAC lo esperan antes de abrirse. */
+  restaurar(): Promise<void> {
+    this.restauracion ??= this.leerGuardado();
+    return this.restauracion;
+  }
+
+  private async leerGuardado(): Promise<void> {
+    if (!this.simularIac || !almacenDisponible()) { return; }
+    try {
+      const guardado = await leerEstado<EstadoGuardado>();
+      if (guardado) { Object.assign(this, guardado); }
+    } catch (error) {
+      console.error('No fue posible recuperar las IAC guardadas en el navegador:', error);
+      this.errorPersistencia.set(true);
+    }
+  }
+
+  /** Encola la escritura para que los guardados terminen en orden. */
+  private persistir(): void {
+    if (!almacenDisponible()) { return; }
+    this.escritura = this.escritura
+      .then(() => guardarEstado<EstadoGuardado>({
+        iacs: this.iacs, insumosMhcp: this.insumosMhcp, cargues: this.cargues,
+        funFisAplica: this.funFisAplica, resultados: this.resultados, logs: this.logs,
+        presupuestos: this.presupuestos,
+        secuenciaIac: this.secuenciaIac, secuenciaArchivo: this.secuenciaArchivo,
+      }))
+      .then(() => this.errorPersistencia.set(false))
+      .catch(error => {
+        console.error('No fue posible guardar las IAC en el navegador:', error);
+        this.errorPersistencia.set(true);
+      });
   }
 
   // ===================== Catálogos =====================
@@ -138,7 +202,8 @@ export class SgrIacService {
     if (!this.simularIac) { return this.http.post<RespuestaIac<IacResumen>>(this.RUTAS.crear(), peticion); }
 
     const duplicada = this.iacs.some(
-      i => i.idVigencia === peticion.idVigencia && i.idPeriodo === peticion.idPeriodo && i.idTipoIac === peticion.idTipoIac && i.estado !== 'anulada',
+      i => i.idVigencia === peticion.idVigencia && i.idPeriodo === peticion.idPeriodo && i.idTipoIac === peticion.idTipoIac
+        && i.estado !== 'anulada' && !i.demostracion,
     );
     if (duplicada) {
       return this.simular({
@@ -164,6 +229,7 @@ export class SgrIacService {
       usuarioCreacion: usuario,
     };
     this.iacs = [nueva, ...this.iacs];
+    this.persistir();
     return this.simular({ ok: true, mensaje: 'La Instrucción de Abono a Cuenta se creó correctamente.', datos: { ...nueva } });
   }
 
@@ -197,8 +263,31 @@ export class SgrIacService {
       return { participante: p.codigo, estado, obligatorio: p.obligatorio, fechaActualizacion, idValidacionMaestro };
     });
 
-    const completo = pasos.filter(p => p.obligatorio).every(p => p.estado === 'completo');
-    return { idIac, pasos, completo };
+    const presupuestoCargado = this.presupuestoDe(idIac) !== undefined;
+    const completo = presupuestoCargado && pasos.filter(p => p.obligatorio).every(p => p.estado === 'completo');
+    return { idIac, pasos, completo, presupuestoCargado };
+  }
+
+  // ===================== Presupuesto del bienio =====================
+
+  private presupuestoDe(idIac: number): PresupuestoIac | undefined {
+    const iac = this.iacs.find(i => i.id === idIac);
+    return iac && this.presupuestos.get(iac.idVigencia);
+  }
+
+  /** Presupuesto de la vigencia; solo aplica al cálculo local. */
+  getPresupuesto(idVigencia: number): Observable<PresupuestoIac | null> {
+    return this.simular(this.presupuestos.get(idVigencia) ?? null);
+  }
+
+  /** Reemplaza el presupuesto de la vigencia e invalida los cálculos no enviados que lo usaron. */
+  guardarPresupuesto(presupuesto: PresupuestoIac): Observable<RespuestaIac> {
+    this.presupuestos.set(presupuesto.idVigencia, presupuesto);
+    this.iacs
+      .filter(i => i.idVigencia === presupuesto.idVigencia && !i.demostracion)
+      .forEach(i => this.invalidarCalculo(i.id));
+    this.persistir();
+    return this.simular({ ok: true, mensaje: `El presupuesto ${presupuesto.bienio} se cargó correctamente.` });
   }
 
   // ===================== Paso MHCP =====================
@@ -233,6 +322,8 @@ export class SgrIacService {
       iac.ingresosMineria = guardado.ingresosAnm;
       iac.totalIngresos = guardado.totalIngresos;
     }
+    this.invalidarCalculo(idIac);
+    this.persistir();
 
     return this.simular({ ok: true, mensaje: 'La información del MHCP se guardó correctamente.', datos: { ...guardado } });
   }
@@ -274,6 +365,7 @@ export class SgrIacService {
     log: string,
     usuario: string,
     activar: boolean,
+    filas: FilaDeterminacion[] = [],
   ): Observable<RespuestaIac<CargueDeterminaciones>> {
 
     if (!this.simularIac) {
@@ -295,6 +387,7 @@ export class SgrIacService {
       usuarioCargue: usuario,
       activo: false,
       resumen,
+      filas,
     };
 
     const clave = this.clave(idIac, participante);
@@ -303,6 +396,7 @@ export class SgrIacService {
     this.cargues.set(clave, lista);
 
     if (resumen.validacion === 'Con Errores') {
+      this.persistir();
       return this.simular({
         ok: false,
         mensaje: 'Se encontraron errores en la validación de los datos de la plantilla de cargue. Por favor verifique.',
@@ -314,6 +408,7 @@ export class SgrIacService {
       this.activar(idIac, participante, idArchivo);
       if (participante === 'FUNFIS') { this.funFisAplica.set(idIac, true); }
     }
+    this.persistir();
 
     return this.simular({
       ok: true,
@@ -331,6 +426,7 @@ export class SgrIacService {
     }
     this.activar(idIac, participante, idArchivo);
     if (participante === 'FUNFIS') { this.funFisAplica.set(idIac, true); }
+    this.persistir();
     return this.simular({ ok: true, mensaje: 'El cargue anterior quedó inactivo y se activaron las nuevas determinaciones.' });
   }
 
@@ -341,6 +437,7 @@ export class SgrIacService {
     const lista = this.cargues.get(this.clave(idIac, participante)) ?? [];
     lista.forEach(c => (c.activo = false));
     this.invalidarCalculo(idIac);
+    this.persistir();
     return this.simular({ ok: true, mensaje: 'Las determinaciones activas se eliminaron. El histórico de cargues se conserva.' });
   }
 
@@ -367,6 +464,7 @@ export class SgrIacService {
       lista.forEach(c => (c.activo = false));
     }
     this.invalidarCalculo(idIac);
+    this.persistir();
     return this.simular({
       ok: true,
       mensaje: aplica
@@ -388,16 +486,44 @@ export class SgrIacService {
       });
     }
 
-    const resultado = this.construirResultado(idIac);
-    this.resultados.set(idIac, resultado);
-
-    const iac = this.iacs.find(i => i.id === idIac);
-    if (iac && iac.estado === 'borrador') {
-      iac.estado = 'calculada';
-      iac.fechaCalculo = resultado.fechaCalculo;
+    const iac = this.iacs.find(i => i.id === idIac)!;
+    if (iac.idTipoIac !== TIPO_IAC_CORRIENTE) {
+      return this.simular({ ok: false, mensaje: `El cálculo en el navegador solo cubre la IAC Corriente, no «${iac.tipoIac}».` });
     }
 
-    return this.simular({ ok: true, mensaje: 'La IAC se calculó correctamente.', datos: resultado }, 1400);
+    const cargues = (['ANH', 'ANM', 'MME'] as const).map(p => this.cargueActivo(idIac, p)!);
+    const sinDetalle = cargues.filter(c => !c.filas);
+    if (sinDetalle.length) {
+      return this.simular({
+        ok: false,
+        mensaje: `Vuelva a cargar las determinaciones de ${sinDetalle.map(c => c.participante).join(', ')}: el cargue activo no guardó el detalle por beneficiario.`,
+      });
+    }
+
+    let resultado: ResultadoCalculoIac;
+    try {
+      const [anh, anm, mme] = cargues.map(c => c.filas!);
+      resultado = construirResultadoIac(idIac, {
+        mhcp: this.insumosMhcp.get(idIac)!, anh, anm, mme,
+        presupuesto: this.presupuestoDe(idIac)!,
+        conFunFis: !!this.cargueActivo(idIac, 'FUNFIS'),
+      });
+    } catch (error) {
+      return this.simular({ ok: false, mensaje: `No fue posible calcular la IAC. ${(error as Error).message}.` });
+    }
+
+    this.resultados.set(idIac, resultado);
+    iac.estado = 'calculada';
+    iac.fechaCalculo = resultado.fechaCalculo;
+    this.persistir();
+
+    return this.simular({
+      ok: true,
+      mensaje: resultado.calculo!.conforme
+        ? 'La IAC se calculó y cierra con el recaudo del MHCP.'
+        : 'La IAC se calculó, pero la verificación encontró errores. Revíselos antes de continuar.',
+      datos: resultado,
+    });
   }
 
   getResultado(idIac: number): Observable<ResultadoCalculoIac | null> {
@@ -416,11 +542,15 @@ export class SgrIacService {
     if (resultado.enviadaAValidacion) {
       return this.simular({ ok: false, mensaje: 'Esta IAC ya fue enviada a validación.' });
     }
+    if (resultado.calculo && !resultado.calculo.conforme) {
+      return this.simular({ ok: false, mensaje: 'La verificación del cálculo tiene errores. Corrija los insumos y vuelva a calcular.' });
+    }
 
     resultado.enviadaAValidacion = true;
     resultado.fechaEnvioValidacion = new Date().toISOString();
     const iac = this.iacs.find(i => i.id === idIac);
     if (iac) { iac.estado = 'enviada'; }
+    this.persistir();
 
     return this.simular({ ok: true, mensaje: 'La IAC se envió a validación correctamente.' });
   }
@@ -438,7 +568,9 @@ export class SgrIacService {
       .filter(i => i.idTipoIac === iac.idTipoIac
                 && i.idPeriodo < iac.idPeriodo
                 && i.estado !== 'anulada'
-                && this.resultados.has(i.id))
+                && this.resultados.has(i.id)
+                // Las cifras de demostración no se comparan con las calculadas.
+                && !!i.demostracion === !!iac.demostracion)
       .sort((a, b) => b.idPeriodo - a.idPeriodo);
 
     return candidatas[0] ?? null;
@@ -611,7 +743,7 @@ export class SgrIacService {
         idTipoIac: 1, tipoIac: 'IAC Corriente',
         ingresosHidrocarburos: 516_581_168_859.3, ingresosMineria: 128_940_552_311.5,
         totalIngresos: 645_521_721_170.8,
-        estado: 'enviada', fechaCreacion: dias(34), usuarioCreacion: 'mruiz', fechaCalculo: dias(28),
+        estado: 'enviada', fechaCreacion: dias(34), usuarioCreacion: 'mruiz', fechaCalculo: dias(28), demostracion: true,
       },
       {
         id: ++this.secuenciaIac, descripcion: 'IAC mayor recaudo junio 2026',
@@ -619,7 +751,7 @@ export class SgrIacService {
         idTipoIac: 2, tipoIac: 'IAC Mayor Recaudo',
         ingresosHidrocarburos: 82_140_009_444.1, ingresosMineria: 19_552_310_002.4,
         totalIngresos: 101_692_319_446.5,
-        estado: 'calculada', fechaCreacion: dias(66), usuarioCreacion: 'jperez', fechaCalculo: dias(60),
+        estado: 'calculada', fechaCreacion: dias(66), usuarioCreacion: 'jperez', fechaCalculo: dias(60), demostracion: true,
       },
     ];
 
@@ -723,7 +855,7 @@ export class SgrIacService {
       ingresosMineria: 121_004_882_115.3,
       totalIngresos: 591_238_001_120.0,
       estado: 'enviada',
-      fechaCreacion: dias(66), usuarioCreacion: 'mruiz', fechaCalculo: dias(60),
+      fechaCreacion: dias(66), usuarioCreacion: 'mruiz', fechaCalculo: dias(60), demostracion: true,
     });
 
     this.insumosMhcp.set(id, {
@@ -808,6 +940,8 @@ export const DEFINICIONES_PLANTILLA: Partial<Record<ParticipanteIac, DefinicionP
       { codCampo: 'AD20', nombreCampo: 'AD 20 %', columna: 6, tipoDatos: 'numero' },
       { codCampo: 'AD5', nombreCampo: 'AD 5 % anticipado', columna: 7, tipoDatos: 'numero' },
       { codCampo: 'Descuentos', nombreCampo: 'Descuentos', columna: 8, tipoDatos: 'numero' },
+      { codCampo: 'AD20NoAforado', nombreCampo: 'AD 20 % no aforados', columna: 9, tipoDatos: 'numero' },
+      { codCampo: 'AD5NoAforado', nombreCampo: 'AD 5 % no aforados', columna: 10, tipoDatos: 'numero' },
     ],
   },
   FUNFIS: {

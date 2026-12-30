@@ -12,6 +12,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { NumberFormatPipe } from '../../utils/numberFormatPipe';
 import { PercentFormatPipe } from '../../utils/percentFormatPipe';
 import { dispararDescarga, extraerNombreArchivo } from '../../utils/descarga-archivo';
+import { exportarIac } from '../../utils/iac-excel';
 import { SgrIacService } from '../../services/sgr-iac.service';
 import {
   SgrParametrosService,
@@ -23,6 +24,7 @@ import { UserAuthService } from '../../auth/user-auth.service';
 import { PasoMhcpComponent } from './pasos/paso-mhcp.component';
 import { PasoDeterminacionesComponent } from './pasos/paso-determinaciones.component';
 import { PasoFunfisComponent } from './pasos/paso-funfis.component';
+import { PasoPresupuestoComponent } from './pasos/paso-presupuesto.component';
 import { VariacionesComponent } from './secciones/variaciones.component';
 import { NotificacionesComponent } from './secciones/notificaciones.component';
 import {
@@ -61,6 +63,7 @@ type Seccion = 'resumen' | 'insumos' | 'calculo' | 'variaciones' | 'notificacion
     PasoMhcpComponent,
     PasoDeterminacionesComponent,
     PasoFunfisComponent,
+    PasoPresupuestoComponent,
     VariacionesComponent,
     NotificacionesComponent,
   ],
@@ -209,8 +212,25 @@ export class SgrIacDetalleComponent implements OnInit {
     });
   }
 
+  /** El presupuesto es el último paso, y solo existe con el cálculo local. */
+  get requierePresupuesto(): boolean {
+    return this.estadoInsumos()?.presupuestoCargado !== undefined;
+  }
+
+  get presupuestoCargado(): boolean {
+    return !!this.estadoInsumos()?.presupuestoCargado;
+  }
+
+  get enPresupuesto(): boolean {
+    return this.requierePresupuesto && this.indicePaso === this.participantes.length;
+  }
+
+  private get totalPasos(): number {
+    return this.participantes.length + (this.requierePresupuesto ? 1 : 0);
+  }
+
   irAPaso(indice: number): void {
-    if (indice < 0 || indice >= this.participantes.length) { return; }
+    if (indice < 0 || indice >= this.totalPasos) { return; }
     this.indicePaso = indice;
     if (this.seccion !== 'insumos') { this.irASeccion('insumos'); }
   }
@@ -218,12 +238,12 @@ export class SgrIacDetalleComponent implements OnInit {
   pasoAnterior(): void { this.irAPaso(this.indicePaso - 1); }
   pasoSiguiente(): void { this.irAPaso(this.indicePaso + 1); }
 
-  get participanteActivo(): DefinicionParticipante {
-    return this.participantes[this.indicePaso];
+  get participanteActivo(): DefinicionParticipante | null {
+    return this.participantes[this.indicePaso] ?? null;
   }
 
   get hayAnterior(): boolean { return this.indicePaso > 0; }
-  get haySiguiente(): boolean { return this.indicePaso < this.participantes.length - 1; }
+  get haySiguiente(): boolean { return this.indicePaso < this.totalPasos - 1; }
 
   volverAlListado(): void {
     this.router.navigate(['/sgr-iac']);
@@ -246,11 +266,11 @@ export class SgrIacDetalleComponent implements OnInit {
 
   get pasosObligatoriosCompletos(): number {
     return (this.estadoInsumos()?.pasos ?? [])
-      .filter(p => p.obligatorio && p.estado === 'completo').length;
+      .filter(p => p.obligatorio && p.estado === 'completo').length + (this.presupuestoCargado ? 1 : 0);
   }
 
   get totalPasosObligatorios(): number {
-    return this.participantes.filter(p => p.obligatorio).length;
+    return this.participantes.filter(p => p.obligatorio).length + (this.requierePresupuesto ? 1 : 0);
   }
 
   get insumosCompletos(): boolean {
@@ -259,9 +279,11 @@ export class SgrIacDetalleComponent implements OnInit {
 
   /** Participantes obligatorios que aún faltan, para explicar el bloqueo. */
   get faltantes(): string[] {
-    return (this.estadoInsumos()?.pasos ?? [])
+    const faltan: string[] = (this.estadoInsumos()?.pasos ?? [])
       .filter(p => p.obligatorio && p.estado !== 'completo')
       .map(p => this.participantes.find(x => x.codigo === p.participante)?.sigla ?? p.participante);
+    if (this.requierePresupuesto && !this.presupuestoCargado) { faltan.push('presupuesto del bienio'); }
+    return faltan;
   }
 
   get motivoBloqueoCalculo(): string {
@@ -293,7 +315,11 @@ export class SgrIacDetalleComponent implements OnInit {
           return;
         }
         this.resultado.set(respuesta.datos ?? null);
-        this.exito(respuesta.mensaje);
+        if (respuesta.datos?.calculo?.conforme === false) {
+          this.error(respuesta.mensaje);
+        } else {
+          this.exito(respuesta.mensaje);
+        }
         this.onCambioPaso();
         this.irASeccion('calculo');
       },
@@ -306,7 +332,13 @@ export class SgrIacDetalleComponent implements OnInit {
 
   get puedeEnviarAValidacion(): boolean {
     const r = this.resultado();
-    return !!r && !r.enviadaAValidacion && !this.enviando();
+    return !!r && !r.enviadaAValidacion && r.calculo?.conforme !== false && !this.enviando();
+  }
+
+  get motivoBloqueoEnvio(): string {
+    const r = this.resultado();
+    if (!r) { return 'La IAC debe calcularse antes de enviarse a validación'; }
+    return r.calculo?.conforme === false ? 'La verificación del cálculo tiene errores' : '';
   }
 
   enviarAValidacion(): void {
@@ -342,6 +374,13 @@ export class SgrIacDetalleComponent implements OnInit {
     return this.iacService.descargasDisponibles;
   }
 
+  /** Genera en el navegador el Excel del cálculo local. */
+  exportarExcel(): void {
+    const [iac, resultado] = [this.iac(), this.resultado()];
+    if (!iac || !resultado) { return; }
+    exportarIac(iac, resultado).catch(() => this.error('No fue posible generar el Excel de la IAC.'));
+  }
+
   descargarSalida(archivo: ArchivoIacCalculada): void {
     if (!this.descargasDisponibles) { return; }
     this.iacService.descargarArchivo(archivo.idArchivo).subscribe({
@@ -358,6 +397,15 @@ export class SgrIacDetalleComponent implements OnInit {
   }
 
   // ===================== Presentación =====================
+
+  get errorPersistencia(): boolean {
+    return this.iacService.errorPersistencia();
+  }
+
+  /** Valor en pesos con centavos. */
+  pesos(valor: number | string): string {
+    return Number(valor).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
 
   estadoLabel(estado: EstadoIac | undefined): string {
     switch (estado) {

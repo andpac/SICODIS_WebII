@@ -173,6 +173,7 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: .25rem;
   border-bottom: 2px solid #e2e8f0;
   margin-bottom: 1.25rem;
@@ -464,4 +465,46 @@
   .pasos .paso-item { flex: 1 1 100%; }
 
   .detalle-header .detalle-titulo h1 { font-size: 1.1rem; }
+}
+
+
+// ===================== Verificación del cálculo =====================
+
+.verificacion-cabecera {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-bottom: .35rem;
+
+  .bloque-titulo { margin: 0; }
+  button { margin-left: auto; }
+}
+
+.hallazgos-calculo {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+
+  li {
+    display: flex;
+    gap: .6rem;
+    padding: .6rem .75rem;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    background: #fffbeb;
+    color: #92400e;
+    border: 1px solid #fde68a;
+
+    i { margin-top: .15rem; }
+
+    &.es-error {
+      background: #fef2f2;
+      color: #991b1b;
+      border-color: #fecaca;
+    }
+  }
 }

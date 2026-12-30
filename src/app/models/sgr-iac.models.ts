@@ -78,6 +78,8 @@ export interface IacResumen {
   fechaCreacion: string;
   usuarioCreacion: string;
   fechaCalculo?: string;
+  /** IAC de ejemplo con cifras inventadas; no cuenta para duplicados ni comparaciones. */
+  demostracion?: boolean;
 }
 
 export interface NuevaIacRequest {
@@ -108,8 +110,32 @@ export interface PasoInsumo {
 export interface EstadoInsumosIac {
   idIac: number;
   pasos: PasoInsumo[];
-  /** Verdadero cuando MHCP, ANH, ANM y MME están completos. */
+  /** Verdadero cuando los insumos obligatorios están completos. */
   completo: boolean;
+  /**
+   * Presupuesto del bienio cargado en el navegador. Ausente cuando el backend
+   * calcula: el servidor ya tiene el presupuesto y el paso no se muestra.
+   */
+  presupuestoCargado?: boolean;
+}
+
+/** Fila del presupuesto del bienio por beneficiario y concepto. */
+export interface FilaPresupuestoIac {
+  codigoEntidad: string;
+  entidad: string;
+  idConcepto: number;
+  /** Decimal exacto como texto. */
+  valor: string;
+}
+
+/** Presupuesto del bienio; lo comparten todas las IAC de la vigencia. */
+export interface PresupuestoIac {
+  idVigencia: number;
+  bienio: string;
+  nombreArchivo: string;
+  fechaCargue: string;
+  usuarioCargue: string;
+  filas: FilaPresupuestoIac[];
 }
 
 // ===================== Paso MHCP =====================
@@ -158,6 +184,14 @@ export interface ResumenValidacionDeterminaciones {
   errores: string[];
 }
 
+/** Valores de un beneficiario en una plantilla de determinaciones. */
+export interface FilaDeterminacion {
+  codigoDane: string;
+  entidad: string;
+  /** Código de campo → valor a dos decimales, como texto exacto. Omite los ceros. */
+  valores: Record<string, string>;
+}
+
 /** Cargue activo (o intento histórico) de determinaciones de un participante. */
 export interface CargueDeterminaciones {
   idArchivo: number;
@@ -168,6 +202,8 @@ export interface CargueDeterminaciones {
   usuarioCargue: string;
   activo: boolean;
   resumen: ResumenValidacionDeterminaciones;
+  /** Detalle por beneficiario, necesario para calcular en el navegador. */
+  filas?: FilaDeterminacion[];
 }
 
 /** Estado del paso de Fun&Fis, que puede declararse "no aplica". */
@@ -247,6 +283,50 @@ export interface ResultadoCalculoIac {
   enviadaAValidacion: boolean;
   fechaEnvioValidacion?: string;
   versionParametros?: string;
+  /** Presente cuando lo calculó el motor local; ausente en los datos de demostración. */
+  calculo?: CalculoMotorIac;
+}
+
+export interface TotalConceptoIac {
+  idConcepto: number;
+  concepto: string;
+  /** Porcentaje del recaudo; `null` en los no aforados. */
+  porcentaje: number | null;
+  presupuesto: number;
+  valor: number;
+}
+
+export interface DetalleCalculoIac {
+  codigoEntidad: string;
+  entidad: string;
+  idConcepto: number;
+  concepto: string;
+  /** Valor a dos decimales, como texto exacto. */
+  valor: string;
+}
+
+export interface HallazgoCalculoIac {
+  severidad: 'error' | 'advertencia';
+  codigo: string;
+  mensaje: string;
+}
+
+export interface AjusteCalculoIac {
+  concepto: string;
+  codigoEntidad: string;
+  entidad: string;
+  diferencia: string;
+}
+
+/** Salida del motor local (`motor-sgr/iac.ts`), lista para mostrar y guardar. */
+export interface CalculoMotorIac {
+  recaudo: string;
+  total: string;
+  conforme: boolean;
+  porConcepto: TotalConceptoIac[];
+  detalle: DetalleCalculoIac[];
+  ajustes: AjusteCalculoIac[];
+  hallazgos: HallazgoCalculoIac[];
 }
 
 // ===================== Reporte de variaciones =====================

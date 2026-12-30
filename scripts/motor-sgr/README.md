@@ -36,3 +36,18 @@ Resultado al 2026-12-29 (10 años): AIRD 33/33, AIRR 6/6, AIL 1.038/1.039 y FAE
 32-33/33 coinciden con la SDRT con diferencias ≤ $20 (residuos de redondeo). El
 FONPET no coincide: el reparto entre grupos de la SDRT (42,70 %) no sale del PPNC
 de los insumos y Bogotá difiere; ver `docs/informe-sesion-2026-12-29.md`.
+
+## 3. IAC mensual contra SICODIS
+
+`src/app/motor-sgr/iac.ts` replica `sp_SGR_IAC_CA_CalcularIAC`. `contraste-iac.ts`
+compara fila por fila una IAC completa exportada de la base (`iac_<id>_calculo.json`,
+`iac_<id>_insumos.json` y `entidades_orden.json`); no versione esos archivos.
+
+```bash
+./node_modules/.bin/esbuild scripts/motor-sgr/contraste-iac.ts --bundle --platform=node \
+  --outfile=<carpeta-temporal>/contraste-iac.js
+node <carpeta-temporal>/contraste-iac.js <carpeta-datos-iac> 24
+
+# Extracto que usa iac.spec.ts
+node scripts/motor-sgr/generar-referencia-iac.js <carpeta-datos-iac> 24
+```

@@ -36,11 +36,21 @@
                   [label]="resultado()?.enviadaAValidacion ? 'Enviada a validación' : 'Enviar a validación'"
                   icon="pi pi-send" class="p-button-primary p-button-sm"
                   [disabled]="!puedeEnviarAValidacion" [loading]="enviando()"
-                  [pTooltip]="!resultado() ? 'La IAC debe calcularse antes de enviarse a validación' : ''"
+                  [pTooltip]="motivoBloqueoEnvio"
                   (click)="enviarAValidacion()"></button>
         </div>
       </div>
     </header>
+
+    <div class="aviso aviso-info" *ngIf="cabecera.demostracion">
+      <i class="pi pi-info-circle" aria-hidden="true"></i>
+      IAC de demostración: sus cifras son inventadas y no provienen del motor de cálculo.
+    </div>
+
+    <div class="aviso aviso-error" *ngIf="errorPersistencia" role="alert">
+      <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+      No se pudo guardar en este navegador: los cambios se perderán al cerrar o recargar la página.
+    </div>
 
     <!-- Indicador de pasos -->
     <nav class="pasos" aria-label="Avance de los insumos de la IAC">
@@ -57,6 +67,17 @@
               {{ p.sigla }}
               <small *ngIf="!p.obligatorio">opcional</small>
             </span>
+          </button>
+        </li>
+        <li class="paso-item" *ngIf="requierePresupuesto"
+            [class.activo]="seccion === 'insumos' && enPresupuesto"
+            [class.completo]="presupuestoCargado">
+          <button type="button" class="paso-boton" (click)="irAPaso(participantes.length)"
+                  [attr.aria-current]="seccion === 'insumos' && enPresupuesto ? 'step' : null">
+            <span class="paso-marca" aria-hidden="true">
+              <i [class]="presupuestoCargado ? 'pi pi-check' : 'pi pi-circle'"></i>
+            </span>
+            <span class="paso-nombre">Presupuesto <small>del bienio</small></span>
           </button>
         </li>
       </ol>
@@ -102,19 +123,27 @@
         Esta IAC ya fue enviada a validación: los insumos se muestran en solo lectura.
       </div>
 
-      <app-paso-mhcp *ngIf="participanteActivo.codigo === 'MHCP'"
+      <app-paso-presupuesto *ngIf="enPresupuesto"
+                            [idVigencia]="cabecera.idVigencia" [bienio]="cabecera.bienio"
+                            [soloLectura]="soloLectura"
+                            (cambio)="onCambioPaso()"></app-paso-presupuesto>
+
+      <!-- El *ngFor crea un paso nuevo por participante; con *ngIf, ANM mostraría los datos de ANH. -->
+      <ng-container *ngFor="let activo of participanteActivo ? [participanteActivo] : []">
+      <app-paso-mhcp *ngIf="activo.codigo === 'MHCP'"
                      [idIac]="idIac" [soloLectura]="soloLectura"
                      (cambio)="onCambioPaso()"></app-paso-mhcp>
 
-      <app-paso-determinaciones *ngIf="participanteActivo.tipo === 'determinaciones' && participanteActivo.codigo !== 'FUNFIS'"
+      <app-paso-determinaciones *ngIf="activo.tipo === 'determinaciones' && activo.codigo !== 'FUNFIS'"
                                 [idIac]="idIac"
-                                [participante]="participanteActivo"
+                                [participante]="activo"
                                 [soloLectura]="soloLectura"
                                 (cambio)="onCambioPaso()"></app-paso-determinaciones>
 
-      <app-paso-funfis *ngIf="participanteActivo.codigo === 'FUNFIS'"
+      <app-paso-funfis *ngIf="activo.codigo === 'FUNFIS'"
                        [idIac]="idIac" [soloLectura]="soloLectura"
                        (cambio)="onCambioPaso()"></app-paso-funfis>
+      </ng-container>
 
       <div class="navegacion-pasos">
         <button pButton type="button" label="Anterior" icon="pi pi-chevron-left"
@@ -164,8 +193,83 @@
 
       <ng-container *ngIf="resultado() as r; else sinCalculo">
 
+        <ng-container *ngIf="r.calculo as c">
+          <!-- Verificación -->
+          <section class="bloque" aria-live="polite">
+            <div class="verificacion-cabecera">
+              <h2 class="bloque-titulo">Verificación</h2>
+              <p-tag [value]="c.conforme ? 'Conforme' : 'Con errores'" [severity]="c.conforme ? 'success' : 'danger'"></p-tag>
+              <button pButton type="button" icon="pi pi-file-excel" label="Descargar Excel"
+                      class="p-button-secondary p-button-sm" (click)="exportarExcel()"></button>
+            </div>
+            <p class="bloque-meta">
+              Calculada en este navegador el {{ r.fechaCalculo | date:'dd/MM/yyyy HH:mm' }} · {{ r.versionParametros }}.
+              No reemplaza la IAC oficial de SICODIS.
+            </p>
+
+            <dl class="resumen-datos">
+              <div><dt>Recaudo del MHCP</dt><dd>{{ pesos(c.recaudo) }}</dd></div>
+              <div class="destacado"><dt>Total distribuido</dt><dd>{{ pesos(c.total) }}</dd></div>
+              <div><dt>Beneficiarios</dt><dd>{{ r.resumenPorEntidad.length | numberFormat }}</dd></div>
+            </dl>
+
+            <ul class="hallazgos-calculo" *ngIf="c.hallazgos.length">
+              <li *ngFor="let h of c.hallazgos" [class.es-error]="h.severidad === 'error'">
+                <i [class]="h.severidad === 'error' ? 'pi pi-times-circle' : 'pi pi-exclamation-triangle'" aria-hidden="true"></i>
+                <span><strong>{{ h.severidad === 'error' ? 'Error' : 'Advertencia' }}:</strong> {{ h.mensaje }}</span>
+              </li>
+            </ul>
+          </section>
+
+          <!-- Resumen por concepto -->
+          <section class="bloque">
+            <h2 class="bloque-titulo">Resumen por concepto</h2>
+            <p-table [value]="c.porConcepto" styleClass="p-datatable-sm calculo-table"
+                     [scrollable]="true" [tableStyle]="{ 'min-width': '52rem' }">
+              <ng-template pTemplate="header">
+                <tr>
+                  <th scope="col">Concepto</th>
+                  <th scope="col" class="col-num">% del recaudo</th>
+                  <th scope="col" class="col-num">Presupuesto del bienio</th>
+                  <th scope="col" class="col-num">IAC</th>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="body" let-fila>
+                <tr>
+                  <td>{{ fila.concepto }}</td>
+                  <td class="col-num">{{ fila.porcentaje === null ? '—' : (fila.porcentaje / 100 | percentFormat) }}</td>
+                  <td class="col-num">{{ pesos(fila.presupuesto) }}</td>
+                  <td class="col-num total">{{ pesos(fila.valor) }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </section>
+
+          <!-- Ajustes -->
+          <section class="bloque" *ngIf="c.ajustes.length">
+            <h2 class="bloque-titulo">Ajustes de redondeo</h2>
+            <p class="bloque-meta">Residuos asignados a la última entidad de cada concepto para cerrar con el recaudo.</p>
+            <p-table [value]="c.ajustes" styleClass="p-datatable-sm calculo-table">
+              <ng-template pTemplate="header">
+                <tr>
+                  <th scope="col">Concepto</th>
+                  <th scope="col">Beneficiario</th>
+                  <th scope="col" class="col-num">Ajuste</th>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="body" let-fila>
+                <tr>
+                  <td>{{ fila.concepto }}</td>
+                  <td><span class="entidad-codigo">{{ fila.codigoEntidad }}</span> {{ fila.entidad }}</td>
+                  <td class="col-num">{{ pesos(fila.diferencia) }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </section>
+        </ng-container>
+
         <!-- Archivos -->
-        <section class="bloque">
+        <section class="bloque" *ngIf="r.archivos.length">
           <h2 class="bloque-titulo">Archivos de la IAC calculada</h2>
           <p class="bloque-meta">
             Calculada el {{ r.fechaCalculo | date:'dd/MM/yyyy HH:mm' }}
@@ -192,14 +296,14 @@
         <section class="bloque">
           <h2 class="bloque-titulo">Resumen por entidad</h2>
           <p-table [value]="r.resumenPorEntidad" styleClass="p-datatable-sm calculo-table"
-                   [scrollable]="true" scrollHeight="420px"
+                   [scrollable]="true" [paginator]="r.resumenPorEntidad.length > 25" [rows]="25"
                    [tableStyle]="{ 'min-width': '90rem' }">
             <ng-template pTemplate="header">
               <tr>
                 <th scope="col">Entidad</th>
                 <th scope="col" class="col-num">Valor a distribuir</th>
-                <th scope="col" class="col-num">Ingresos ANH</th>
-                <th scope="col" class="col-num">Ingresos ANM</th>
+                <th scope="col" class="col-num">Determinación ANH</th>
+                <th scope="col" class="col-num">Determinación ANM</th>
                 <th scope="col" class="col-num">AD 20 %</th>
                 <th scope="col" class="col-num">AD 5 %</th>
                 <th scope="col" class="col-num">AD 20 % no aforados</th>
@@ -231,7 +335,7 @@
         </section>
 
         <!-- Avance -->
-        <section class="bloque">
+        <section class="bloque" *ngIf="r.avance.length">
           <h2 class="bloque-titulo">Avance frente al presupuesto</h2>
           <p-table [value]="r.avance" styleClass="p-datatable-sm calculo-table"
                    [tableStyle]="{ 'min-width': '52rem' }">
@@ -439,6 +543,10 @@
             <i [class]="iconoPaso(p.codigo)" aria-hidden="true"></i>
             <span class="resumen-paso-nombre">{{ p.nombre }}</span>
             <span class="resumen-paso-etiqueta" *ngIf="!p.obligatorio">opcional</span>
+          </li>
+          <li *ngIf="requierePresupuesto" [class.completo]="presupuestoCargado">
+            <i [class]="presupuestoCargado ? 'pi pi-check' : 'pi pi-circle'" aria-hidden="true"></i>
+            <span class="resumen-paso-nombre">Presupuesto del bienio</span>
           </li>
         </ul>
       </section>

@@ -11,12 +11,14 @@ import { NumberFormatPipe } from '../../../utils/numberFormatPipe';
 import { SelectorArchivoComponent } from '../../shared/selector-archivo/selector-archivo.component';
 import { descargarTexto, dispararDescarga, extraerNombreArchivo } from '../../../utils/descarga-archivo';
 import { validarPlantillaDeterminaciones } from '../../../utils/plantilla-excel.validator';
+import { descargarPlantillaDeterminaciones } from '../../../utils/iac-excel';
 import { SgrIacService } from '../../../services/sgr-iac.service';
 import { UserAuthService } from '../../../auth/user-auth.service';
 import {
   CargueDeterminaciones,
   DefinicionPlantilla,
   DefinicionParticipante,
+  FilaDeterminacion,
   ResumenValidacionDeterminaciones,
 } from '../../../models/sgr-iac.models';
 
@@ -60,6 +62,7 @@ export class PasoDeterminacionesComponent implements OnInit {
   archivoSeleccionado: File | null = null;
   resumen: ResumenValidacionDeterminaciones | null = null;
   logValidacion = '';
+  private filas: FilaDeterminacion[] = [];
   cargandoDatos = false;
 
   get descargasDisponibles(): boolean {
@@ -120,6 +123,7 @@ export class PasoDeterminacionesComponent implements OnInit {
       const resultado = await validarPlantillaDeterminaciones(archivo, this.definicion);
       this.resumen = resultado.resumen;
       this.logValidacion = resultado.log;
+      this.filas = resultado.filas;
       this.fase = 'validado';
 
       if (resultado.resumen.validacion === 'Con Errores') {
@@ -137,6 +141,7 @@ export class PasoDeterminacionesComponent implements OnInit {
     this.archivoSeleccionado = null;
     this.resumen = null;
     this.logValidacion = '';
+    this.filas = [];
     this.fase = 'inactivo';
   }
 
@@ -180,6 +185,7 @@ export class PasoDeterminacionesComponent implements OnInit {
       this.logValidacion,
       this.auth.usuario() || 'anonimo',
       activar,
+      this.filas,
     ).subscribe({
       next: respuesta => {
         if (respuesta.ok) {
@@ -240,9 +246,14 @@ export class PasoDeterminacionesComponent implements OnInit {
     });
   }
 
-  /** Plantilla oficial del participante; requiere backend. */
+  /** Plantilla del participante; sin backend se genera a partir de su definición. */
   descargarPlantillaOficial(): void {
-    if (!this.descargasDisponibles) { return; }
+    if (!this.descargasDisponibles) {
+      if (!this.definicion) { return; }
+      descargarPlantillaDeterminaciones(this.definicion)
+        .catch(() => this.error('No fue posible generar la plantilla.'));
+      return;
+    }
     this.iacService.descargarPlantilla(this.participante.codigo).subscribe({
       next: respuesta => this.guardarBlob(respuesta, `Plantilla_${this.participante.codigo}.xlsx`),
       error: () => this.error('No fue posible descargar la plantilla oficial.'),
