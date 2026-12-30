@@ -10,6 +10,7 @@
  * códigos de entidad contra la base de datos.
  */
 
+import { cargarWorkbook } from './exceljs-loader';
 import {
   CampoPlantilla,
   DefinicionPlantilla,
@@ -159,7 +160,7 @@ export async function validarPlantillaDeterminaciones(
   definicion: DefinicionPlantilla,
 ): Promise<ResultadoPrevalidacion> {
 
-  const { Workbook } = await import('exceljs');
+  const Workbook = await cargarWorkbook();
   const libro = new Workbook();
   await libro.xlsx.load(await archivo.arrayBuffer());
 

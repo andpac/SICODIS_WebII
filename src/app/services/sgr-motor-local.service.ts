@@ -1,3 +1,4 @@
+import { cargarWorkbook } from '../utils/exceljs-loader';
 import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import type { Workbook, Worksheet } from 'exceljs';
@@ -106,7 +107,7 @@ export class SgrMotorLocalService {
   async leerArchivo(archivo: File, insumoId: string): Promise<ResultadoLectura> {
     const plantilla = this.plantilla(insumoId);
     if (!plantilla) { throw new Error(`El insumo ${insumoId} no tiene plantilla definida.`); }
-    const { Workbook } = await import('exceljs');
+    const Workbook = await cargarWorkbook();
     const libro = new Workbook();
     try {
       await libro.xlsx.load(await archivo.arrayBuffer());
@@ -134,7 +135,7 @@ export class SgrMotorLocalService {
   async descargarPlantilla(insumoId: string): Promise<void> {
     const plantilla = this.plantilla(insumoId);
     if (!plantilla) { throw new Error(`El insumo ${insumoId} no tiene plantilla definida.`); }
-    const { Workbook } = await import('exceljs');
+    const Workbook = await cargarWorkbook();
     const libro = new Workbook();
     libro.creator = 'SICODIS';
     const datos = libro.addWorksheet('Datos');
@@ -326,7 +327,7 @@ export class SgrMotorLocalService {
   async exportarExcel(corrida: CorridaLocal): Promise<void> {
     const r = corrida.resultado;
     if (!r) { throw new Error('La corrida no tiene resultados para exportar.'); }
-    const { Workbook } = await import('exceljs');
+    const Workbook = await cargarWorkbook();
     const libro = new Workbook();
     libro.creator = 'SICODIS';
     const encabezar = (h: Worksheet) => {

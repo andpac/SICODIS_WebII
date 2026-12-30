@@ -6,6 +6,7 @@
  * archivo puede quedarse como respaldo o retirarse.
  */
 
+import { cargarWorkbook } from './exceljs-loader';
 import { dispararDescarga } from './descarga-archivo';
 import {
   ReporteVariaciones,
@@ -34,7 +35,7 @@ function etiquetaPresencia(presencia: ReporteVariaciones['porEntidad'][number]['
  * entidad, que es el que se lleva a la mesa de trabajo.
  */
 export async function descargarVariacionesExcel(reporte: ReporteVariaciones): Promise<void> {
-  const { Workbook } = await import('exceljs');
+  const Workbook = await cargarWorkbook();
   const libro = new Workbook();
   libro.creator = 'SICODIS';
   libro.created = new Date();
