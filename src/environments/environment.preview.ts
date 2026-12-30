@@ -29,6 +29,15 @@ export const environment = {
     minutosSesion: 30,
     minutosUmbralRenovacion: 5,
 
+    /**
+     * PUENTE TEMPORAL (solo vista previa): el rol ADMINISTRADOR accede a todas las
+     * pantallas restringidas mientras apiws no le asigne los permisos de SGR
+     * (SGR_CARGA_INSUMOS:VER, SGR_EJECUCION_DISTRIBUCION:VER,
+     * SGR_PARAMETROS_DISTRIBUCION:VER, SGR_IAC:VER). Retirar cuando existan.
+     * Desarrollo y producción no lo tienen: allí la autorización es estricta.
+     */
+    rolesAccesoTotal: ['ADMINISTRADOR'] as string[],
+
     // Inactivos mientras `provider` sea 'apiws'; se conservan para rollback a 'mock'.
     usuariosMock: [
       {

@@ -24,6 +24,12 @@ export const environment = {
     minutosSesion: 30,
     minutosUmbralRenovacion: 5,
 
+    /**
+     * Roles que acceden a todas las pantallas restringidas aunque su perfil no
+     * traiga el permiso de la ruta. Vacío: la autorización es estricta por permiso.
+     */
+    rolesAccesoTotal: [] as string[],
+
     // Inactivos mientras `provider` sea 'apiws'; se conservan para rollback a 'mock'.
     usuariosMock: [
       {

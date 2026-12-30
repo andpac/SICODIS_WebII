@@ -70,8 +70,19 @@ export class ApiwsAuthProvider implements UserAuthProvider {
     // que el login devolvió y que quedaron persistidos en la sesión. Si el
     // permiso que la ruta exige está entre los del usuario → acceso; si no → no
     // autorizado.
-    const permisos = this.almacenamiento.leer()?.permisos ?? [];
-    return of<ResultadoAcceso>(permisos.includes(permisoRequerido) ? 'OK' : 'UNOK');
+    //
+    // Con sesión válida pero sin el permiso, el usuario está identificado y solo
+    // le falta autorización para esa pantalla → 'NOK' (/acceso-limitado). 'UNOK'
+    // (/acceso-no-autorizado) queda para quien no tiene una sesión válida.
+    //
+    // `rolesAccesoTotal` es un puente por entorno (hoy solo en la vista previa)
+    // para roles que deben ver todo mientras apiws no les asigna los permisos.
+    const sesion = this.almacenamiento.leer();
+    if (!sesion) return of<ResultadoAcceso>('UNOK');
+    const permisos = sesion.permisos ?? [];
+    const rolesTotales = environment.auth.rolesAccesoTotal ?? [];
+    const accesoPorRol = (sesion.roles ?? []).some(r => rolesTotales.includes(r));
+    return of<ResultadoAcceso>(permisos.includes(permisoRequerido) || accesoPorRol ? 'OK' : 'NOK');
   }
 
   renovar(token: string): Observable<RespuestaRenovacion> {

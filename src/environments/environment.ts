@@ -27,6 +27,12 @@ export const environment = {
     /** Minutos restantes por debajo de los cuales se intenta renovar el token. */
     minutosUmbralRenovacion: 5,
 
+    /**
+     * Roles que acceden a todas las pantallas restringidas aunque su perfil no
+     * traiga el permiso de la ruta. Vacío: la autorización es estricta por permiso.
+     */
+    rolesAccesoTotal: [] as string[],
+
     /** Usuarios del proveedor simulado. Vacío fuera de desarrollo. */
     usuariosMock: [] as {
       usuario: string;
