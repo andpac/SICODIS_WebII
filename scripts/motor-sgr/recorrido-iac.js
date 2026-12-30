@@ -164,6 +164,15 @@ async function main() {
     comprobar('1.10 Agosto distribuye 1.000.000.000,37', (await texto('.resumen-datos .destacado')).includes('1.000.000.000,37'));
     await captura('agosto');
     await compararExcel('agosto', 'agosto_resultado_esperado.xlsx');
+    const [xml] = await Promise.all([p.waitForEvent('download'), boton('Descargar XML SPGR').click()]);
+    await xml.saveAs(path.join(CAPTURAS, 'agosto.xml'));
+    const contenido = fs.readFileSync(path.join(CAPTURAS, 'agosto.xml'), 'utf8');
+    const suma = [...contenido.matchAll(/<valor(?:NoAforado)?>([^<]*)/g)]
+      .reduce((a, [, v]) => { const [e, c = ''] = v.split('.'); return a + BigInt(e + c.padEnd(2, '0')); }, 0n);
+    comprobar('1.13 El XML del SPGR es definitivo y suma 1.000.000.000,37',
+      suma === 100000000037n && /^DNPIAC\d+\.xml$/.test(xml.suggestedFilename()), `${xml.suggestedFilename()}: ${suma}`);
+    await captura('xml');
+    await cerrarAvisos();
     await p.reload();
     await seccion('Cálculo');
     await p.getByText('Conforme', { exact: true }).waitFor();

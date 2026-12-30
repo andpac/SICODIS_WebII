@@ -201,6 +201,9 @@
               <p-tag [value]="c.conforme ? 'Conforme' : 'Con errores'" [severity]="c.conforme ? 'success' : 'danger'"></p-tag>
               <button pButton type="button" icon="pi pi-file-excel" label="Descargar Excel"
                       class="p-button-secondary p-button-sm" (click)="exportarExcel()"></button>
+              <button pButton type="button" icon="pi pi-code" label="Descargar XML SPGR"
+                      class="p-button-secondary p-button-sm" [disabled]="!c.conforme"
+                      (click)="exportarXml()"></button>
             </div>
             <p class="bloque-meta">
               Calculada en este navegador el {{ r.fechaCalculo | date:'dd/MM/yyyy HH:mm' }} · {{ r.versionParametros }}.

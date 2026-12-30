@@ -13,6 +13,7 @@ import { NumberFormatPipe } from '../../utils/numberFormatPipe';
 import { PercentFormatPipe } from '../../utils/percentFormatPipe';
 import { dispararDescarga, extraerNombreArchivo } from '../../utils/descarga-archivo';
 import { exportarIac } from '../../utils/iac-excel';
+import { construirXmlIac, descargarXmlIac } from '../../utils/iac-xml';
 import { SgrIacService } from '../../services/sgr-iac.service';
 import {
   SgrParametrosService,
@@ -379,6 +380,26 @@ export class SgrIacDetalleComponent implements OnInit {
     const [iac, resultado] = [this.iac(), this.resultado()];
     if (!iac || !resultado) { return; }
     exportarIac(iac, resultado).catch(() => this.error('No fue posible generar el Excel de la IAC.'));
+  }
+
+  /** Genera en el navegador el XML para el cargue de distribuciones del SPGR. */
+  exportarXml(): void {
+    const [iac, resultado] = [this.iac(), this.resultado()];
+    if (!iac || !resultado) { return; }
+    try {
+      const xml = construirXmlIac(iac, resultado);
+      descargarXmlIac(xml);
+      if (xml.pendientes.length) {
+        this.mensajes.add({
+          severity: 'warn', summary: 'XML en borrador: no lo cargue en el SPGR',
+          detail: xml.pendientes.join(' '), sticky: true,
+        });
+      } else {
+        this.exito(`Se generó ${xml.nombre} con ${xml.items} registros.`);
+      }
+    } catch (error) {
+      this.error(`No fue posible generar el XML. ${(error as Error).message}.`);
+    }
   }
 
   descargarSalida(archivo: ArchivoIacCalculada): void {

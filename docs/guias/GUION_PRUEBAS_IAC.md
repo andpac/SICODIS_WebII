@@ -36,6 +36,7 @@ Abra la IAC de ejemplo **IAC corriente agosto 2026**, que está en borrador.
 | 1.10 | **Cálculo:** «Validar y calcular IAC». | «Conforme», sin advertencias. Total distribuido: **1.000.000.000,37**. |
 | 1.11 | «Descargar Excel» y compare la hoja *Detalle* con `agosto_resultado_esperado.xlsx`. | 112 filas iguales al centavo. |
 | 1.12 | Recargue la página. | El cálculo se conserva. |
+| 1.13 | **Cálculo:** «Descargar XML SPGR». | Descarga `DNPIAC<año><mes>.xml` (año y mes de hoy), sin la marca `_BORRADOR`. La suma de `valor` y `valorNoAforado` es 1.000.000.000,37. |
 
 ## 2. Casos que afectan el cálculo
 

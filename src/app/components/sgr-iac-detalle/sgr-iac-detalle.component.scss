@@ -479,6 +479,7 @@
 
   .bloque-titulo { margin: 0; }
   button { margin-left: auto; }
+  button ~ button { margin-left: 0; }
 }
 
 .hallazgos-calculo {
