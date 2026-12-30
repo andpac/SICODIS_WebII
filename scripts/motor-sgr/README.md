@@ -51,3 +51,9 @@ node <carpeta-temporal>/contraste-iac.js <carpeta-datos-iac> 24
 # Extracto que usa iac.spec.ts
 node scripts/motor-sgr/generar-referencia-iac.js <carpeta-datos-iac> 24
 ```
+
+## 4. Pruebas de las pantallas de la IAC
+
+`generar-datos-prueba-iac.js` crea datos ficticios y sus resultados esperados en
+`docs/guias/datos-prueba-iac/`; `recorrido-iac.js` los usa para recorrer las pantallas
+en Chrome. Pasos y casos: `docs/guias/GUION_PRUEBAS_IAC.md`.
