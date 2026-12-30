@@ -323,6 +323,16 @@ export class SgrIacComponent implements OnInit {
           <li style="margin-bottom: 0.5rem;"><strong>ANM:</strong> Agencia Nacional de Minería</li>
           <li style="margin-bottom: 0.5rem;"><strong>MME:</strong> Ministerio de Minas y Energía</li>
           <li style="margin-bottom: 0.5rem;"><strong>AD:</strong> Asignaciones Directas</li>
+          <li style="margin-bottom: 0.5rem;"><strong>AIR:</strong> Asignación para Inversión Regional</li>
+          <li style="margin-bottom: 0.5rem;"><strong>AIL:</strong> Asignación para Inversión Local</li>
+          <li style="margin-bottom: 0.5rem;"><strong>NBI:</strong> Necesidades Básicas Insatisfechas</li>
+          <li style="margin-bottom: 0.5rem;"><strong>NARP:</strong> Comunidades Negras, Afrocolombianas, Raizales y Palenqueras</li>
+          <li style="margin-bottom: 0.5rem;"><strong>ACTI:</strong> Asignación para Ciencia, Tecnología e Innovación</li>
+          <li style="margin-bottom: 0.5rem;"><strong>AMB:</strong> Asignación Ambiental</li>
+          <li style="margin-bottom: 0.5rem;"><strong>AP:</strong> Asignación para la Paz</li>
+          <li style="margin-bottom: 0.5rem;"><strong>FAE:</strong> Fondo de Ahorro y Estabilización</li>
+          <li style="margin-bottom: 0.5rem;"><strong>FONPET:</strong> Fondo Nacional de Pensiones de las Entidades Territoriales</li>
+          <li style="margin-bottom: 0.5rem;"><strong>SSEC:</strong> Sistema de Seguimiento, Evaluación y Control</li>
           <li style="margin-bottom: 0.5rem;"><strong>OxR:</strong> Obras por Regalías</li>
           <li style="margin-bottom: 0.5rem;"><strong>SFF / SSF:</strong> Sin Situación de Fondos</li>
           <li style="margin-bottom: 0.5rem;"><strong>SPGR:</strong> Sistema de Presupuesto y Giro de Regalías</li>
