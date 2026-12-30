@@ -11,11 +11,15 @@ import {
 } from '../data/sgr-iac-homologacion-mhcp';
 import { IacResumen, ResultadoCalculoIac } from '../models/sgr-iac.models';
 import { D, Dec } from '../motor-sgr/decimal';
+import { listar } from '../motor-sgr/iac';
 import { dispararDescarga } from './descarga-archivo';
+import { DESCUENTO_SIN_DIRECTAS } from './iac-resultado';
 
 const ESPACIO_NOMBRES = 'http://www.minhacienda.gov.co/mhcp/cargaxml/spgr/rec';
 /** «IAC por Ingresos en cuenta SGR», la única que calcula el motor local. */
 const TIPO_DOCUMENTO = 'DIST';
+/** Tipo de los descuentos que informa la ANH; el único presente en los XML oficiales. */
+const TIPO_DESCUENTO = '6';
 const MAX_ITEMS = 40_000;
 
 export interface XmlIac {
@@ -40,7 +44,7 @@ export function construirXmlIac(iac: IacResumen, resultado: ResultadoCalculoIac,
   if (!periodo) { throw new Error(`El periodo «${iac.periodo}» no tiene la forma año-mes`); }
   const [, ano, mes] = periodo;
 
-  const items = new Map<string, { entidad: string; fondo: string; valor: Dec; noAforado: Dec }>();
+  const items = new Map<string, { entidad: string; fondo: string; valor: Dec; noAforado: Dec; descuento?: Dec }>();
   const sinHomologar = new Set<string>();
   for (const f of calculo.detalle) {
     const valor = new D(f.valor);
@@ -70,10 +74,26 @@ export function construirXmlIac(iac: IacResumen, resultado: ResultadoCalculoIac,
   if (sinHomologar.size) {
     pendientes.push(`Entidades sin código de Hacienda: ${[...sinHomologar].sort().join(', ')}.`);
   }
-  const conDescuentos = resultado.resumenPorEntidad.filter(e => e.descuentos).map(e => e.codigoDane);
-  if (conDescuentos.length) {
-    pendientes.push('Los descuentos no se incluyen, porque la plantilla del MME no trae el tipo de descuento: '
-      + `${conDescuentos.join(', ')}.`);
+  // El descuento no reduce el valor. Va una vez por entidad: SICODIS lo repetiría en ADIR y ADAN.
+  const excesivos: string[] = [];
+  for (const e of resultado.resumenPorEntidad.filter(x => x.descuentos)) {
+    const entidad = codigoMhcp(e.codigoDane) ?? e.codigoDane;
+    const item = items.get(`${entidad}|ADIR`) ?? items.get(`${entidad}|ADAN`);
+    if (!item) { throw new Error(`${e.codigoDane} tiene descuento, pero no Asignaciones Directas`); }
+    item.descuento = (item.descuento ?? new D(0)).plus(e.descuentos.toFixed(2));
+    if (item.descuento.lt(0)) { throw new Error(`El descuento de ${e.codigoDane} es negativo`); }
+    if (item.descuento.gt(item.valor.plus(item.noAforado))) { excesivos.push(e.codigoDane); }
+  }
+  if (excesivos.length) {
+    pendientes.push(`El descuento supera la asignación que lo soporta: ${listar(excesivos)}.`);
+  }
+  pendientes.push(...calculo.hallazgos.filter(h => h.codigo === DESCUENTO_SIN_DIRECTAS).map(h => h.mensaje));
+
+  const tope = calculo.topeFuncionamiento;
+  if (!tope) {
+    pendientes.push('No se verificó el tope de Funcionamiento: cargue el acumulado en el paso Presupuesto y vuelva a calcular.');
+  } else if (tope.sinAcumulado.length) {
+    pendientes.push(`Entidades sin acumulado de Funcionamiento: ${listar(tope.sinAcumulado)}.`);
   }
 
   const ordenados = [...items.entries()].sort(([a], [b]) => a < b ? -1 : 1).map(([, item]) => item);
@@ -88,6 +108,14 @@ export function construirXmlIac(iac: IacResumen, resultado: ResultadoCalculoIac,
       `    <valor>${i.valor.toFixed()}</valor>`,
       `    <TipoDocumento>${TIPO_DOCUMENTO}</TipoDocumento>`,
       `    <valorNoAforado>${i.noAforado.toFixed()}</valorNoAforado>`,
+      ...(i.descuento ? [
+        '    <listaItemsDescuento>',
+        '      <itemDescuento>',
+        `        <codConceptoDescuento>${TIPO_DESCUENTO}</codConceptoDescuento>`,
+        `        <valor>${i.descuento.toFixed()}</valor>`,
+        '      </itemDescuento>',
+        '    </listaItemsDescuento>',
+      ] : []),
       '  </itemDistribucion>',
     ]),
     '</cargaDistribucionEnt>',

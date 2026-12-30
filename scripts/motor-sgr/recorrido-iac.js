@@ -65,7 +65,7 @@ async function main() {
   const seccion = nombre => p.locator('button.tab', { hasText: nombre }).click();
   const paso = nombre => p.locator('.paso-boton', { hasText: nombre }).click();
   const texto = selector => p.locator(selector).allInnerTexts().then(t => t.join(' '));
-  const elegir = archivo => p.locator('app-selector-archivo input[type=file]').setInputFiles(path.join(DATOS, archivo));
+  const elegir = archivo => p.locator('app-selector-archivo input[type=file]').first().setInputFiles(path.join(DATOS, archivo));
   const captura = nombre => p.screenshot({ path: path.join(CAPTURAS, `${nombre}.png`), fullPage: true });
   const aviso = async mensaje => { await p.locator('.p-toast-message', { hasText: mensaje }).last().waitFor(); };
   const cerrarAvisos = async () => {
@@ -83,6 +83,20 @@ async function main() {
     if (reemplaza) { await boton('Reemplazar').click(); }
     await aviso('se validaron y cargaron');
     await cerrarAvisos();
+  }
+
+  async function cargarAcumulado(archivo) {
+    await paso('Presupuesto');
+    await p.locator('app-paso-acumulado input[type=file]').setInputFiles(path.join(DATOS, archivo));
+    await aviso('El acumulado de Funcionamiento');
+    await cerrarAvisos();
+  }
+
+  async function descargarXml(caso) {
+    const [xml] = await Promise.all([p.waitForEvent('download'), boton('Descargar XML SPGR').click()]);
+    const archivo = path.join(CAPTURAS, `${caso}.xml`);
+    await xml.saveAs(archivo);
+    return { nombre: xml.suggestedFilename(), contenido: fs.readFileSync(archivo, 'utf8') };
   }
 
   async function registrarMhcp(radicado, fecha, anh, anm) {
@@ -128,7 +142,7 @@ async function main() {
     // 1. Mes completo, con los rechazos de cada insumo
     await registrarMhcp('1-2026-000801', '15/08/2026', '700000000,25', '300000000,12');
     await paso('ANH');
-    await p.locator('.sin-cargue').waitFor();
+    await p.locator('.sin-cargue').first().waitFor();
     await elegir('error_ANH.xlsx');
     await p.locator('.resultado-error').waitFor();
     const hallazgos = await texto('.hallazgos');
@@ -139,7 +153,7 @@ async function main() {
     await cargar('ANH', 'agosto_ANH.xlsx');
 
     await paso('ANM');
-    await p.locator('.sin-cargue').waitFor();
+    await p.locator('.sin-cargue').first().waitFor();
     await elegir('agosto_ANH.xlsx');
     await p.locator('.resultado-error').waitFor();
     comprobar('1.4 Archivo de ANH en el paso ANM: pide la hoja AD_ANM', (await texto('.hallazgos')).includes('"AD_ANM"'));
@@ -149,7 +163,7 @@ async function main() {
     await seccion('Cálculo');
     comprobar('1.7 Sin presupuesto no se puede calcular', await boton('Validar y calcular IAC').isDisabled());
     await paso('Presupuesto');
-    await p.locator('.sin-cargue').waitFor();
+    await p.locator('.sin-cargue').first().waitFor();
     await elegir('error_presupuesto.xlsx');
     await p.locator('.resultado-error').waitFor();
     const errores = await texto('.hallazgos');
@@ -159,18 +173,18 @@ async function main() {
     await aviso('El presupuesto');
     await cerrarAvisos();
 
+    await cargarAcumulado('agosto_acumulado.xlsx');
+
     let avisos = await calcular('cierra con el recaudo');
     comprobar('1.10 Agosto cierra sin advertencias', avisos === '', avisos);
     comprobar('1.10 Agosto distribuye 1.000.000.000,37', (await texto('.resumen-datos .destacado')).includes('1.000.000.000,37'));
     await captura('agosto');
     await compararExcel('agosto', 'agosto_resultado_esperado.xlsx');
-    const [xml] = await Promise.all([p.waitForEvent('download'), boton('Descargar XML SPGR').click()]);
-    await xml.saveAs(path.join(CAPTURAS, 'agosto.xml'));
-    const contenido = fs.readFileSync(path.join(CAPTURAS, 'agosto.xml'), 'utf8');
+    const { nombre, contenido } = await descargarXml('agosto');
     const suma = [...contenido.matchAll(/<valor(?:NoAforado)?>([^<]*)/g)]
       .reduce((a, [, v]) => { const [e, c = ''] = v.split('.'); return a + BigInt(e + c.padEnd(2, '0')); }, 0n);
     comprobar('1.13 El XML del SPGR es definitivo y suma 1.000.000.000,37',
-      suma === 100000000037n && /^DNPIAC\d+\.xml$/.test(xml.suggestedFilename()), `${xml.suggestedFilename()}: ${suma}`);
+      suma === 100000000037n && /^DNPIAC\d+\.xml$/.test(nombre), `${nombre}: ${suma}`);
     await captura('xml');
     await cerrarAvisos();
     await p.reload();
@@ -212,12 +226,23 @@ async function main() {
     for (const x of ['ANH', 'ANM', 'MME']) { await cargar(x, `septiembre_${x}.xlsx`); }
     comprobar('3.4 El presupuesto del bienio ya está cargado', await p.locator('.paso-item.completo', { hasText: 'Presupuesto' }).count() === 1);
     avisos = await calcular('cierra con el recaudo');
-    comprobar('3.5 Septiembre cierra sin advertencias', avisos === '', avisos);
+    comprobar('3.5 Sin acumulado: advierte y el XML es un borrador',
+      avisos.includes('cargue el acumulado') && (await descargarXml('septiembre_sin_acumulado')).nombre.endsWith('_BORRADOR.xml'), avisos);
+    await cerrarAvisos();
+    await cargarAcumulado('septiembre_acumulado.xlsx');
+    await captura('acumulado');
+    avisos = await calcular('cierra con el recaudo');
+    comprobar('3.6 Tope: dos entidades completan su presupuesto', avisos.includes('2 entidades') && avisos.includes('FU043'), avisos);
+    const septiembre = await descargarXml('septiembre');
+    comprobar('3.7 XML definitivo, con el descuento de Cesar una sola vez',
+      /^DNPIAC\d+\.xml$/.test(septiembre.nombre)
+      && [...septiembre.contenido.matchAll(/<itemDescuento>\s*<codConceptoDescuento>6<\/codConceptoDescuento>\s*<valor>1234567\.89</g)].length === 1, septiembre.nombre);
+    await cerrarAvisos();
     await compararExcel('septiembre', 'septiembre_resultado_esperado.xlsx');
     await seccion('Variaciones');
     await p.getByText('Variación por concepto').waitFor();
     const variaciones = await texto('.variaciones');
-    comprobar('3.7 Variaciones compara con agosto: −117.654.321', /117\.654\.321/.test(variaciones) && variaciones.includes('2026-08'), variaciones.slice(0, 500));
+    comprobar('3.9 Variaciones compara con agosto: −117.654.321', /117\.654\.321/.test(variaciones) && variaciones.includes('2026-08'), variaciones.slice(0, 500));
     await captura('variaciones');
 
     // 4. Envío

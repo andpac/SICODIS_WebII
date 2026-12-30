@@ -4,10 +4,12 @@ import { CONCEPTOS_IAC } from '../motor-sgr/iac';
 import { construirXmlIac } from './iac-xml';
 
 const iac = (periodo = '2026-08'): IacResumen => ({ id: 1, periodo } as IacResumen);
-const resultado = (filas: [string, number, string][], extra: { conforme?: boolean; descuentos?: number } = {}): ResultadoCalculoIac => ({
+const resultado = (filas: [string, number, string][], extra: { conforme?: boolean; descuentos?: number; tope?: unknown; hallazgos?: unknown[] } = {}): ResultadoCalculoIac => ({
   resumenPorEntidad: [{ codigoDane: '05001', descuentos: extra.descuentos ?? 0 }],
   calculo: {
     conforme: extra.conforme ?? true,
+    hallazgos: extra.hallazgos ?? [],
+    topeFuncionamiento: 'tope' in extra ? extra.tope : { excedente: '0.00', entidades: [], sinAcumulado: [] },
     detalle: filas.map(([codigoEntidad, idConcepto, valor]) => ({ codigoEntidad, entidad: '', idConcepto, concepto: '', valor })),
   },
 } as unknown as ResultadoCalculoIac);
@@ -60,13 +62,34 @@ describe('construirXmlIac', () => {
     expect(leer(xml.contenido)).toEqual(['88000|ADIR|2026|08|3.3|DIST|0.3']);
   });
 
-  it('marca como borrador si faltan códigos de Hacienda o hay descuentos', () => {
+  it('marca como borrador si falta un código de Hacienda', () => {
     const sinCodigo = construirXmlIac(iac(), resultado([['BO001', 77, '1.00']]), fecha);
     expect(sinCodigo.nombre).toBe('DNPIAC20269_BORRADOR.xml');
     expect(sinCodigo.pendientes[0]).toContain('BO001');
-    const conDescuento = construirXmlIac(iac(), resultado([['05001', 56, '1.00']], { descuentos: 5 }), fecha);
-    expect(conDescuento.nombre).toContain('BORRADOR');
-    expect(conDescuento.pendientes[0]).toContain('05001');
+  });
+
+  it('incluye el descuento con tipo 6, una sola vez y sin reducir el valor', () => {
+    const xml = construirXmlIac(iac(), resultado([['05001', 56, '10.00'], ['05001', 57, '4.00']], { descuentos: 5.5 }));
+    const items = Array.from(new DOMParser().parseFromString(xml.contenido, 'application/xml').getElementsByTagName('itemDistribucion'));
+    const descuentos = items.map(i => Array.from(i.getElementsByTagName('itemDescuento')).map(d => Array.from(d.children).map(c => c.textContent).join('|')));
+    expect(descuentos).toEqual([[], ['6|5.5']]);   // ADAN, ADIR
+    expect(items[1].querySelector('valor')!.textContent).toBe('10');
+    expect(xml.pendientes).toEqual([]);
+  });
+
+  it('lleva el descuento al 5% si la entidad no tiene el 20%, y avisa si supera la asignación', () => {
+    const xml = construirXmlIac(iac(), resultado([['05001', 57, '4.00']], { descuentos: 5 }));
+    expect(xml.contenido).toContain('<codConceptoDescuento>6</codConceptoDescuento>');
+    expect(xml.pendientes[0]).toContain('supera');
+    expect(() => construirXmlIac(iac(), resultado([['05001', 69, '4.00']], { descuentos: 5 }))).toThrowError(/descuento/);
+  });
+
+  it('marca como borrador si no se verificó el tope de Funcionamiento o hay descuentos sin asignación', () => {
+    const filas: [string, number, string][] = [['05001', 69, '1.00']];
+    const pendientes = (extra: Parameters<typeof resultado>[1]) => construirXmlIac(iac(), resultado(filas, extra)).pendientes.join();
+    expect(pendientes({ tope: undefined })).toContain('tope de Funcionamiento');
+    expect(pendientes({ tope: { excedente: '0', entidades: [], sinAcumulado: ['05002'] } })).toContain('05002');
+    expect(pendientes({ hallazgos: [{ codigo: 'DESCUENTO_SIN_DIRECTAS', mensaje: 'sin directas' }] })).toContain('sin directas');
   });
 
   it('rechaza un cálculo con errores, un periodo inválido o una IAC sin valores', () => {

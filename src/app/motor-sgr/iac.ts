@@ -67,6 +67,10 @@ export const CONCEPTOS_IAC: readonly ConceptoIac[] = [
 /** Concepto que absorbe la diferencia final contra el recaudo. */
 export const CONCEPTO_CIERRE_IAC = 69;
 
+export const CONCEPTO_FUNCIONAMIENTO = 77;
+/** «Funcionamiento (Recursos por distribuir)»: recibe lo que supera el presupuesto de las demás. */
+export const ENTIDAD_POR_DISTRIBUIR = 'FU043';
+
 export interface ValorEntidadIac {
   /** Código de cinco caracteres: DANE (`05001`) o de fondo o entidad (`FI005`). */
   readonly codigoEntidad: string;
@@ -86,6 +90,28 @@ export interface InsumosIac {
   /** Totales de Directas de ANH + ANM, para cruzarlos con el MME. */
   readonly totalesAgencias?: { readonly ad20: DecLike; readonly ad5: DecLike };
   readonly conceptos?: readonly ConceptoIac[];
+  /**
+   * Funcionamiento ya distribuido en el bienio, antes de este mes. Limita a cada
+   * entidad al saldo de su presupuesto; sin este insumo no se aplica el tope.
+   */
+  readonly acumuladoFuncionamiento?: readonly { readonly codigoEntidad: string; readonly valor: DecLike }[];
+}
+
+export interface TopeIac {
+  readonly codigoEntidad: string;
+  /** Lo que le correspondía por fórmula. */
+  readonly calculado: Dec;
+  /** Saldo de su presupuesto, que es lo que recibe. */
+  readonly saldo: Dec;
+}
+
+/** Resultado de limitar Funcionamiento al presupuesto. */
+export interface TopeFuncionamiento {
+  readonly topes: readonly TopeIac[];
+  /** Total que pasa a `FU043`. */
+  readonly excedente: Dec;
+  /** Entidades con Funcionamiento que no están en el acumulado; se toman en cero. */
+  readonly sinAcumulado: readonly string[];
 }
 
 export interface FilaIac {
@@ -117,6 +143,8 @@ export interface ResultadoIac {
   readonly total: Dec;
   readonly ajustes: readonly AjusteIac[];
   readonly hallazgos: readonly HallazgoIac[];
+  /** `null` si no se entregó el acumulado de Funcionamiento. */
+  readonly topeFuncionamiento: TopeFuncionamiento | null;
   /** El total iguala al recaudo y no hay hallazgos de severidad `error`. */
   readonly conforme: boolean;
 }
@@ -129,6 +157,12 @@ export function normalizarEntidad(codigo: string): string {
     throw new Error(`Código de entidad inválido: '${codigo}'`);
   }
   return clave;
+}
+
+/** Lista hasta diez códigos y resume el resto. */
+export function listar(codigos: readonly string[]): string {
+  const resto = codigos.length - 10;
+  return codigos.slice(0, 10).join(', ') + (resto > 0 ? ` y ${resto} más` : '');
 }
 
 const centavos = (valor: Dec): Dec => cuantizar(valor, 2, 'half-up');
@@ -186,6 +220,39 @@ function ultimaEntidad(codigos: Iterable<string>, orden: ReadonlyMap<string, num
 
 interface Celda { calculado: Dec; valor: Dec; }
 
+/**
+ * Limita cada entidad al saldo de su presupuesto y pasa el excedente a `FU043`.
+ *
+ * SICODIS no lo hace en `sp_SGR_IAC_CA_CalcularIAC`: es un ajuste posterior,
+ * visible en la IAC oficial de noviembre de 2026.
+ */
+function aplicarTopeFuncionamiento(
+  grupo: Map<string, Celda>,
+  presupuesto: ReadonlyMap<string, Dec>,
+  acumulado: ReadonlyMap<string, Dec>,
+): TopeFuncionamiento {
+  const topes: TopeIac[] = [];
+  const sinAcumulado: string[] = [];
+  let excedente = dec(0);
+  for (const [codigoEntidad, celda] of [...grupo]) {
+    if (codigoEntidad === ENTIDAD_POR_DISTRIBUIR) { continue; }
+    const previo = acumulado.get(codigoEntidad);
+    if (!previo) { sinAcumulado.push(codigoEntidad); }
+    const disponible = (presupuesto.get(codigoEntidad) ?? dec(0)).minus(previo ?? 0);
+    const saldo = D.max(disponible, 0).toDecimalPlaces(2, D.ROUND_DOWN);
+    if (celda.valor.lte(saldo)) { continue; }
+    topes.push({ codigoEntidad, calculado: celda.valor, saldo });
+    excedente = excedente.plus(celda.valor).minus(saldo);
+    if (saldo.isZero()) { grupo.delete(codigoEntidad); } else { celda.valor = saldo; }
+  }
+  if (!excedente.isZero()) {
+    const receptora = grupo.get(ENTIDAD_POR_DISTRIBUIR) ?? { calculado: dec(0), valor: dec(0) };
+    receptora.valor = receptora.valor.plus(excedente);
+    grupo.set(ENTIDAD_POR_DISTRIBUIR, receptora);
+  }
+  return { topes, excedente, sinAcumulado: sinAcumulado.sort() };
+}
+
 /** Calcula la IAC de un mes. Lanza un error si los insumos no permiten calcularla. */
 export function calcularIac(insumos: InsumosIac): ResultadoIac {
   const conceptos = insumos.conceptos ?? CONCEPTOS_IAC;
@@ -201,6 +268,10 @@ export function calcularIac(insumos: InsumosIac): ResultadoIac {
   const idsMme = new Set(conceptos.filter(c => c.origen === 'mme').map(c => c.id));
   const presupuesto = agrupar(insumos.presupuesto, new Set(conceptos.map(c => c.id)), 'Presupuesto');
   const mme = agrupar(insumos.determinacionesMme, idsMme, 'Determinaciones del MME');
+  const acumulado = insumos.acumuladoFuncionamiento && (agrupar(
+    insumos.acumuladoFuncionamiento.map(a => ({ ...a, idConcepto: CONCEPTO_FUNCIONAMIENTO })),
+    new Set([CONCEPTO_FUNCIONAMIENTO]), 'Acumulado de Funcionamiento',
+  ).get(CONCEPTO_FUNCIONAMIENTO) ?? new Map<string, Dec>());
   const orden = new Map(insumos.ordenEntidades.map((codigo, i) => [normalizarEntidad(codigo), i]));
 
   const celdas = new Map<number, Map<string, Celda>>();
@@ -222,6 +293,7 @@ export function calcularIac(insumos: InsumosIac): ResultadoIac {
     ajustes.push({ idConcepto, codigoEntidad, diferencia, tipo });
   };
 
+  let topeFuncionamiento: TopeFuncionamiento | null = null;
   for (const c of conceptos) {
     const grupo = new Map<string, Celda>();
     celdas.set(c.id, grupo);
@@ -255,6 +327,18 @@ export function calcularIac(insumos: InsumosIac): ResultadoIac {
       const diferencia = conPrecision(PRECISION_INTERNA, () => centavos(
         sumar([...grupo.values()].map(x => x.calculado)).minus(sumar([...grupo.values()].map(x => x.valor)))));
       if (!diferencia.isZero()) { ajustar(c.id, diferencia, 'concepto'); }
+    }
+    if (c.id === CONCEPTO_FUNCIONAMIENTO && acumulado) {
+      topeFuncionamiento = aplicarTopeFuncionamiento(grupo, partidas, acumulado);
+      const { topes, excedente, sinAcumulado } = topeFuncionamiento;
+      if (topes.length) {
+        hallar('TOPE_FUNCIONAMIENTO', 'advertencia',
+          `Funcionamiento: ${topes.length} entidades completan su presupuesto y $${formatear(excedente)} pasan a ${ENTIDAD_POR_DISTRIBUIR}`);
+      }
+      if (sinAcumulado.length) {
+        hallar('FUNCIONAMIENTO_INCOMPLETO', 'advertencia',
+          `Entidades sin acumulado de Funcionamiento, tomadas en cero: ${listar(sinAcumulado)}`);
+      }
     }
   }
 
@@ -301,6 +385,7 @@ export function calcularIac(insumos: InsumosIac): ResultadoIac {
     total,
     ajustes,
     hallazgos,
+    topeFuncionamiento,
     conforme: total.eq(recaudo) && !hallazgos.some(h => h.severidad === 'error'),
   };
 }

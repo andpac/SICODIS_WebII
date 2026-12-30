@@ -25,6 +25,7 @@ import { UserAuthService } from '../../auth/user-auth.service';
 import { PasoMhcpComponent } from './pasos/paso-mhcp.component';
 import { PasoDeterminacionesComponent } from './pasos/paso-determinaciones.component';
 import { PasoFunfisComponent } from './pasos/paso-funfis.component';
+import { PasoAcumuladoComponent } from './pasos/paso-acumulado.component';
 import { PasoPresupuestoComponent } from './pasos/paso-presupuesto.component';
 import { VariacionesComponent } from './secciones/variaciones.component';
 import { NotificacionesComponent } from './secciones/notificaciones.component';
@@ -65,6 +66,7 @@ type Seccion = 'resumen' | 'insumos' | 'calculo' | 'variaciones' | 'notificacion
     PasoDeterminacionesComponent,
     PasoFunfisComponent,
     PasoPresupuestoComponent,
+    PasoAcumuladoComponent,
     VariacionesComponent,
     NotificacionesComponent,
   ],

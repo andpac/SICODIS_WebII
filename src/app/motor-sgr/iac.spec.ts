@@ -80,6 +80,53 @@ describe('IAC mensual', () => {
       expect(valorDe(r, 77, '11001')).toBe('0.33');
     });
 
+    describe('tope de Funcionamiento', () => {
+      // 1% de 100.000 = 1.000, repartido 500 / 300 / 200 en presupuestos de 5.000 / 3.000 / 2.000.
+      const base = (): InsumosIac => conPresupuesto(insumosBase('100000.00'), 77, { '05001': 5000, '08001': 3000, '11001': 2000 });
+      const acumular = (valores: Record<string, string>): InsumosIac => ({
+        ...base(), acumuladoFuncionamiento: Object.entries(valores).map(([codigoEntidad, valor]) => ({ codigoEntidad, valor })),
+      });
+
+      it('sin acumulado no lo aplica', () => {
+        const r = calcularIac(base());
+        expect(r.topeFuncionamiento).toBeNull();
+        expect(valorDe(r, 77, '05001')).toBe('500.00');
+      });
+
+      it('limita al saldo y pasa el excedente a FU043 sin cambiar los totales', () => {
+        const r = calcularIac(acumular({ '05001': '4899.50', '08001': '3000', '11001': '1800' }));
+        expect(valorDe(r, 77, '05001')).toBe('100.50');
+        expect(valorDe(r, 77, '08001')).toBeUndefined();   // sin saldo: no aparece en la IAC
+        expect(valorDe(r, 77, '11001')).toBe('200.00');    // justo en el tope: no cambia
+        expect(valorDe(r, 77, 'FU043')).toBe('699.50');
+        expect(r.topeFuncionamiento!.excedente.toFixed(2)).toBe('699.50');
+        expect(r.topeFuncionamiento!.topes.map(t => t.codigoEntidad)).toEqual(['05001', '08001']);
+        expect(r.totalPorConcepto.get(77)!.toFixed(2)).toBe('1000.00');
+        expect(r.total.toFixed(2)).toBe('100000.00');
+        expect(r.conforme).toBeTrue();
+      });
+
+      it('un acumulado mayor que el presupuesto deja el saldo en cero, no negativo', () => {
+        const r = calcularIac(acumular({ '05001': '9999', '08001': '0', '11001': '0' }));
+        expect(valorDe(r, 77, 'FU043')).toBe('500.00');
+      });
+
+      it('suma el excedente a lo que ya recibe FU043, que no tiene tope', () => {
+        const r = calcularIac({
+          ...conPresupuesto(insumosBase('100000.00'), 77, { '05001': 5000, FU043: 5000 }),
+          acumuladoFuncionamiento: [{ codigoEntidad: '05001', valor: 4900 }],
+        });
+        expect(valorDe(r, 77, 'FU043')).toBe('900.00');
+        expect(r.topeFuncionamiento!.sinAcumulado).toEqual([]);
+      });
+
+      it('señala las entidades que faltan en el acumulado', () => {
+        const r = calcularIac(acumular({ '05001': '0' }));
+        expect(r.topeFuncionamiento!.sinAcumulado).toEqual(['08001', '11001']);
+        expect(codigosHallazgos(r)).toContain('FUNCIONAMIENTO_INCOMPLETO');
+      });
+    });
+
     it('lleva a la AIL el residuo de los conceptos sin cierre propio', () => {
       const r = calcularIac(conPresupuesto(insumosBase('100.00'), 74, { '05001': 1, '08001': 1, '11001': 1 }));
       expect(r.ajustes.map(a => [a.idConcepto, a.tipo])).toEqual([[69, 'cierre-general']]);

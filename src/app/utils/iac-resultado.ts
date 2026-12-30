@@ -2,10 +2,10 @@
 
 import { ORDEN_ENTIDADES_IAC } from '../data/sgr-iac-orden-entidades';
 import {
-  CalculoMotorIac, FilaDeterminacion, InsumoMhcp, PresupuestoIac, ResultadoCalculoIac, ResumenEntidadIac,
+  AcumuladoFuncionamientoIac, CalculoMotorIac, FilaDeterminacion, InsumoMhcp, PresupuestoIac, ResultadoCalculoIac, ResumenEntidadIac,
 } from '../models/sgr-iac.models';
 import { D, Dec, sumar } from '../motor-sgr/decimal';
-import { CONCEPTOS_IAC, ValorEntidadIac, calcularIac, normalizarEntidad } from '../motor-sgr/iac';
+import { CONCEPTOS_IAC, ENTIDAD_POR_DISTRIBUIR, ValorEntidadIac, calcularIac, listar, normalizarEntidad } from '../motor-sgr/iac';
 import { COD_CAMPO } from './plantilla-excel.validator';
 
 /** Campo de la plantilla del MME → concepto de la IAC. */
@@ -16,12 +16,17 @@ const CONCEPTO_MME: ReadonlyArray<readonly [string, number]> = [
   [COD_CAMPO.ad5NoAforado, 116],
 ];
 
+/** Hallazgo que impide dar por definitivo el XML. */
+export const DESCUENTO_SIN_DIRECTAS = 'DESCUENTO_SIN_DIRECTAS';
+
 export interface InsumosCalculoIac {
   mhcp: InsumoMhcp;
   anh: readonly FilaDeterminacion[];
   anm: readonly FilaDeterminacion[];
   mme: readonly FilaDeterminacion[];
   presupuesto: PresupuestoIac;
+  /** Sin él no se aplica el tope de Funcionamiento. */
+  acumulado?: AcumuladoFuncionamientoIac;
   /** Hay un cargue activo de Fun&Fis, que el cálculo no usa. */
   conFunFis: boolean;
 }
@@ -46,9 +51,10 @@ export function construirResultadoIac(idIac: number, insumos: InsumosCalculoIac,
     determinacionesMme,
     ordenEntidades: ORDEN_ENTIDADES_IAC,
     totalesAgencias: { ad20: totalCampo(COD_CAMPO.ad20), ad5: totalCampo(COD_CAMPO.ad5) },
+    acumuladoFuncionamiento: insumos.acumulado?.filas,
   });
 
-  const nombres = new Map<string, string>();
+  const nombres = new Map<string, string>([[ENTIDAD_POR_DISTRIBUIR, 'Funcionamiento (Recursos por distribuir)']]);
   for (const f of [...anm, ...anh, ...mme]) {
     if (f.entidad) { nombres.set(normalizarEntidad(f.codigoDane), f.entidad); }
   }
@@ -68,6 +74,22 @@ export function construirResultadoIac(idIac: number, insumos: InsumosCalculoIac,
     hallazgos.push({
       codigo: 'FUNFIS_NO_APLICADO', severidad: 'advertencia',
       mensaje: 'Las determinaciones de Fun&Fis no se usan en el cálculo: Funcionamiento y Fiscalización se distribuyen según el presupuesto, como en SICODIS.',
+    });
+  }
+
+  if (!r.topeFuncionamiento) {
+    hallazgos.push({
+      codigo: 'FUNCIONAMIENTO_SIN_TOPE', severidad: 'advertencia',
+      mensaje: 'No se verificó si alguna entidad supera su presupuesto de Funcionamiento: cargue el acumulado en el paso Presupuesto.',
+    });
+  }
+  const descuentosSinDirectas = mme
+    .filter(f => Number(f.valores[COD_CAMPO.descuentos] ?? 0) && !CONCEPTO_MME.some(([campo]) => Number(f.valores[campo] ?? 0)))
+    .map(f => normalizarEntidad(f.codigoDane));
+  if (descuentosSinDirectas.length) {
+    hallazgos.push({
+      codigo: DESCUENTO_SIN_DIRECTAS, severidad: 'advertencia',
+      mensaje: `Entidades con descuento y sin Asignaciones Directas en el mes: ${listar(descuentosSinDirectas)}.`,
     });
   }
 
@@ -96,6 +118,14 @@ export function construirResultadoIac(idIac: number, insumos: InsumosCalculoIac,
       diferencia: a.diferencia.toFixed(2),
     })),
     hallazgos,
+    topeFuncionamiento: r.topeFuncionamiento ? {
+      excedente: r.topeFuncionamiento.excedente.toFixed(2),
+      entidades: r.topeFuncionamiento.topes.map(t => ({
+        codigoEntidad: t.codigoEntidad, entidad: nombre(t.codigoEntidad),
+        calculado: t.calculado.toFixed(2), saldo: t.saldo.toFixed(2),
+      })),
+      sinAcumulado: [...r.topeFuncionamiento.sinAcumulado],
+    } : undefined,
   };
 
   return {

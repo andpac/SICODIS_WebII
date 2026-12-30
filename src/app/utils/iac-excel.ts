@@ -1,9 +1,11 @@
 /** Libros de Excel de la IAC que se generan en el navegador. */
 
 import type { Workbook, Worksheet } from 'exceljs';
-import { DefinicionPlantilla, IacResumen, ResultadoCalculoIac } from '../models/sgr-iac.models';
+import { DefinicionPlantilla, IacResumen, PresupuestoIac, ResultadoCalculoIac } from '../models/sgr-iac.models';
 import { dispararDescarga } from './descarga-archivo';
+import { CONCEPTO_FUNCIONAMIENTO, ENTIDAD_POR_DISTRIBUIR } from '../motor-sgr/iac';
 import { cargarWorkbook } from './exceljs-loader';
+import { COLUMNAS_ACUMULADO, HOJA_ACUMULADO } from './iac-acumulado';
 import { COLUMNAS_PRESUPUESTO, CONCEPTOS_PRESUPUESTO, HOJA_PRESUPUESTO } from './iac-presupuesto';
 
 const FORMATO_PESOS = '#,##0.00';
@@ -62,6 +64,21 @@ export async function descargarPlantillaPresupuesto(): Promise<void> {
   await descargar(libro, 'Plantilla_Presupuesto_IAC.xlsx');
 }
 
+/** Plantilla del acumulado de Funcionamiento, con las entidades que lo tienen en el presupuesto. */
+export async function descargarPlantillaAcumulado(presupuesto: PresupuestoIac): Promise<void> {
+  const libro = await nuevoLibro();
+  const hoja = libro.addWorksheet(HOJA_ACUMULADO);
+  hoja.addRow([...COLUMNAS_ACUMULADO]);
+  presupuesto.filas
+    .filter(f => f.idConcepto === CONCEPTO_FUNCIONAMIENTO && f.codigoEntidad !== ENTIDAD_POR_DISTRIBUIR && Number(f.valor))
+    .forEach(f => hoja.addRow([f.codigoEntidad, f.entidad, null]));
+  encabezar(hoja);
+  [18, 45, 24].forEach((ancho, i) => { hoja.getColumn(i + 1).width = ancho; });
+  hoja.getColumn(1).numFmt = '@';
+  hoja.getColumn(3).numFmt = FORMATO_PESOS;
+  await descargar(libro, 'Plantilla_Acumulado_Funcionamiento.xlsx');
+}
+
 /** Resultado completo de una IAC calculada por el motor local. */
 export async function exportarIac(iac: IacResumen, resultado: ResultadoCalculoIac): Promise<void> {
   const c = resultado.calculo;
@@ -82,6 +99,18 @@ export async function exportarIac(iac: IacResumen, resultado: ResultadoCalculoIa
   encabezar(detalle);
   [12, 45, 12, 55, 24].forEach((ancho, i) => { detalle.getColumn(i + 1).width = ancho; });
   detalle.getColumn(5).numFmt = FORMATO_PESOS;
+
+  const topes = c.topeFuncionamiento?.entidades ?? [];
+  if (topes.length) {
+    const hoja = libro.addWorksheet('Tope Funcionamiento');
+    hoja.addRow(['Código', 'Beneficiario', 'Calculado', 'Saldo asignado', 'Excedente a FU043']);
+    topes.forEach(t => hoja.addRow([t.codigoEntidad, t.entidad, Number(t.calculado), Number(t.saldo),
+      (Math.round(Number(t.calculado) * 100) - Math.round(Number(t.saldo) * 100)) / 100]));
+    hoja.addRow([null, 'TOTAL', null, null, Number(c.topeFuncionamiento!.excedente)]).font = { bold: true };
+    encabezar(hoja);
+    [12, 45, 24, 24, 24].forEach((ancho, i) => { hoja.getColumn(i + 1).width = ancho; });
+    [3, 4, 5].forEach(i => { hoja.getColumn(i).numFmt = FORMATO_PESOS; });
+  }
 
   const control = libro.addWorksheet('Verificación');
   [

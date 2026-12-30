@@ -15,6 +15,7 @@ Prueba el cálculo local de la IAC en **SGR - Cálculo → Instrucción de Abono
 | `soporte_mhcp.pdf` | Soporte del radicado |
 | `presupuesto.xlsx` | Presupuesto 2025 - 2026, común a los dos meses |
 | `agosto_*.xlsx`, `septiembre_*.xlsx` | Determinaciones de ANH, ANM y MME; agosto incluye Fun&Fis |
+| `*_acumulado.xlsx` | Funcionamiento distribuido en el bienio hasta el mes anterior |
 | `*_resultado_esperado.xlsx` | Valor esperado por concepto y por entidad |
 | `error_*.xlsx`, `aviso_*.xlsx` | Archivos con problemas intencionales |
 
@@ -33,6 +34,7 @@ Abra la IAC de ejemplo **IAC corriente agosto 2026**, que está en borrador.
 | 1.7 | Abra **Cálculo**. | El botón está deshabilitado: falta el presupuesto. |
 | 1.8 | **Presupuesto:** elija `error_presupuesto.xlsx`. | Señala concepto ajeno, entidad repetida, valor negativo y que falta la Asignación para la Paz. No lo carga. |
 | 1.9 | **Presupuesto:** elija `presupuesto.xlsx`. | Se carga; quedan 5 de 5 pasos obligatorios completos. |
+| 1.9b | En el mismo paso, **Acumulado de Funcionamiento:** elija `agosto_acumulado.xlsx`. | Se carga. Es opcional: no cambia el conteo de pasos. |
 | 1.10 | **Cálculo:** «Validar y calcular IAC». | «Conforme», sin advertencias. Total distribuido: **1.000.000.000,37**. |
 | 1.11 | «Descargar Excel» y compare la hoja *Detalle* con `agosto_resultado_esperado.xlsx`. | 112 filas iguales al centavo. |
 | 1.12 | Recargue la página. | El cálculo se conserva. |
@@ -56,9 +58,11 @@ Siga en la misma IAC. Cada cargue pide confirmar el reemplazo y devuelve la IAC 
 | 3.2 | **MHCP:** radicado `1-2026-000901`, fecha `15/09/2026`, ANH `612345678,90`, ANM `270000000,33` y el soporte. | Guarda. |
 | 3.3 | Cargue `septiembre_ANH.xlsx`, `septiembre_ANM.xlsx` y `septiembre_MME.xlsx`. | Sin errores. |
 | 3.4 | Revise el paso **Presupuesto**. | Ya está completo: es el mismo del bienio. |
-| 3.5 | Calcule. | «Conforme», sin advertencias. Total: **882.345.679,23**. |
-| 3.6 | Descargue el Excel y compárelo con `septiembre_resultado_esperado.xlsx`. | 104 filas iguales al centavo. |
-| 3.7 | Abra **Variaciones**. | Compara con 2026-08. Variación total: −117.654.321. Tauramena (85410) ya no recibe Directas. |
+| 3.5 | Calcule y descargue el XML, sin cargar el acumulado. | «Conforme», con la advertencia de que no se verificó el tope de Funcionamiento. Total: **882.345.679,23**. El XML termina en `_BORRADOR`. |
+| 3.6 | **Presupuesto:** cargue `septiembre_acumulado.xlsx` y vuelva a calcular. | Mismo total. Advierte que 2 entidades completan su presupuesto: Abejorral (05002) recibe 100.000,00 y Albania (44035) no recibe Funcionamiento; el excedente pasa a FU043. |
+| 3.7 | «Descargar XML SPGR». | Sin `_BORRADOR`. Cesar (20000) trae en `ADIR` un descuento de 1234567.89 con tipo 6; su `valor` no se reduce. |
+| 3.8 | Descargue el Excel y compárelo con `septiembre_resultado_esperado.xlsx`. | 104 filas iguales al centavo. |
+| 3.9 | Abra **Variaciones**. | Compara con 2026-08. Variación total: −117.654.321. Tauramena (85410) ya no recibe Directas. |
 
 ## 4. Envío a validación
 

@@ -19,7 +19,7 @@ export interface LecturaPresupuesto {
   errores: string[];
 }
 
-const texto = (celda: unknown): string => String(valorCelda(celda) ?? '').trim();
+export const texto = (celda: unknown): string => String(valorCelda(celda) ?? '').trim();
 
 /** Valida la matriz de la hoja (la primera fila es el encabezado). */
 export function validarPresupuesto(matriz: unknown[][]): LecturaPresupuesto {
@@ -83,12 +83,18 @@ export function validarPresupuesto(matriz: unknown[][]): LecturaPresupuesto {
 
 /** Lee el presupuesto de un libro `.xlsx`. */
 export async function leerPresupuesto(archivo: File): Promise<LecturaPresupuesto> {
+  const matriz = await leerHoja(archivo, HOJA_PRESUPUESTO);
+  return matriz ? validarPresupuesto(matriz) : { filas: [], errores: [`El archivo no contiene la hoja «${HOJA_PRESUPUESTO}».`] };
+}
+
+/** Matriz de una hoja de un libro `.xlsx`; `null` si no la tiene. */
+export async function leerHoja(archivo: File, nombre: string): Promise<unknown[][] | null> {
   const Workbook = await cargarWorkbook();
   const libro = new Workbook();
   await libro.xlsx.load(await archivo.arrayBuffer());
-  const hoja = libro.getWorksheet(HOJA_PRESUPUESTO);
-  if (!hoja) { return { filas: [], errores: [`El archivo no contiene la hoja «${HOJA_PRESUPUESTO}».`] }; }
+  const hoja = libro.getWorksheet(nombre);
+  if (!hoja) { return null; }
   const matriz: unknown[][] = [];
   hoja.eachRow({ includeEmpty: true }, (fila, numero) => { matriz[numero - 1] = (fila.values as unknown[]).slice(1); });
-  return validarPresupuesto(Array.from(matriz, f => Array.from(f ?? [])));
+  return Array.from(matriz, f => Array.from(f ?? []));
 }

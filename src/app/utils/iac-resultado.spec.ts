@@ -45,6 +45,24 @@ describe('construirResultadoIac', () => {
     expect(r.calculo!.porConcepto.find(x => x.idConcepto === 115)!.valor).toBe(10);
   });
 
+  it('avisa si no hay acumulado de Funcionamiento y entrega el tope cuando lo hay', () => {
+    const sin = construirResultadoIac(9, insumos()).calculo!;
+    expect(sin.topeFuncionamiento).toBeUndefined();
+    expect(sin.hallazgos.map(h => h.codigo)).toContain('FUNCIONAMIENTO_SIN_TOPE');
+    const acumulado = { nombreArchivo: '', fechaCargue: '', usuarioCargue: '', filas: [
+      { codigoEntidad: '05001', entidad: '', valor: '100' }, { codigoEntidad: '05002', entidad: '', valor: '0' }] };
+    const con = construirResultadoIac(9, insumos({ acumulado })).calculo!;
+    expect(con.hallazgos.map(h => h.codigo)).not.toContain('FUNCIONAMIENTO_SIN_TOPE');
+    expect(con.topeFuncionamiento!.entidades.map(e => [e.entidad, e.saldo])).toEqual([['Medellín', '0.00']]);
+    expect(con.detalle.find(d => d.codigoEntidad === 'FU043')!.entidad).toContain('por distribuir');
+  });
+
+  it('avisa si una entidad tiene descuento y no recibe Directas', () => {
+    const mme = [fila({ AD20: '200.06', AD5: '50.02' }), { codigoDane: '05002', entidad: '', valores: { Descuentos: '5.00' } }];
+    const h = construirResultadoIac(9, insumos({ mme })).calculo!.hallazgos.find(x => x.codigo === 'DESCUENTO_SIN_DIRECTAS');
+    expect(h!.mensaje).toContain('05002');
+  });
+
   it('advierte que Fun&Fis no interviene en el cálculo', () => {
     const codigos = (f: boolean) => construirResultadoIac(9, insumos({ conFunFis: f })).calculo!.hallazgos.map(h => h.codigo);
     expect(codigos(true)).toContain('FUNFIS_NO_APLICADO');

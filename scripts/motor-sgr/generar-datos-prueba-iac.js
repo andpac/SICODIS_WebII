@@ -23,7 +23,7 @@ const OTROS = {
   CI001: 'Comunidades Indígenas', CI002: 'Comunidades NARP', CI003: 'Comunidades Rrom', SE001: 'Asignación Ambiental',
   SE003: 'Ciencia, Tecnología e Innovación - Convocatorias', SE005: 'Ciencia, Tecnología e Innovación - Ambiente',
   MO001: 'DNP - SSEC', MO002: 'Contraloría - SSEC', MO003: 'Procuraduría - SSEC', BO002: 'Cormagdalena', '01000': 'Asignaciones Paz',
-  FI002: 'Servicio Geológico Colombiano', FI003: 'Agencia Nacional de Minería',
+  FU043: 'Funcionamiento (Recursos por distribuir)', FI002: 'Servicio Geológico Colombiano', FI003: 'Agencia Nacional de Minería',
   FI004: 'Agencia Nacional de Hidrocarburos', FI005: 'Ministerio de Minas y Energía',
 };
 const NOMBRES = { ...DEPARTAMENTOS, ...MUNICIPIOS, ...REGIONES, ...OTROS };
@@ -63,14 +63,23 @@ function repartir(total, entidades, semilla) {
   return new Map(entidades.map((e, i) => [e, partes[i]]));
 }
 
+/**
+ * Funcionamiento distribuido antes del mes, en centavos. `saldos` fija lo que les
+ * queda a las entidades que llegan al tope; las demás llevan un 40% de avance.
+ */
+function acumulado(saldos) {
+  return new Map(presupuesto.filter(p => p.id === 77)
+    .map(p => [p.codigo, p.codigo in saldos ? p.valor * 100 - saldos[p.codigo] : p.valor * 40]));
+}
+
 /** Construye los insumos de un mes. Todos los valores van en centavos. */
-function mes({ anh, anm, noAforado20, noAforado5, directas, semilla }) {
+function mes({ anh, anm, noAforado20, noAforado5, directas, semilla, saldos = {}, descuentos = {} }) {
   const recaudo = anh + anm;
   const ad20 = Math.round(recaudo * 0.2);
   const ad5 = Math.round(recaudo * 0.05);
   const noAforadas = directas.slice(1, 4);
   return {
-    anh, anm, recaudo, ad20, ad5,
+    anh, anm, recaudo, ad20, ad5, descuentos, acumulado: acumulado(saldos),
     mme: {
       56: repartir(ad20 - noAforado20, directas, semilla),
       57: repartir(ad5 - noAforado5, directas, semilla + 5),
@@ -114,6 +123,16 @@ function calcular(m) {
       if (r) { ajustar(id, num < 0n ? -r : r); }
     }
   }
+  // Tope de Funcionamiento: el excedente sobre el saldo pasa a FU043.
+  let excedente = 0n;
+  for (const p of presupuesto.filter(x => x.id === 77)) {
+    const clave = `77|${p.codigo}`;
+    const saldo = BigInt(p.valor * 100 - m.acumulado.get(p.codigo));
+    if (filas.get(clave) <= saldo) { continue; }
+    excedente += filas.get(clave) - saldo;
+    if (saldo) { filas.set(clave, saldo); } else { filas.delete(clave); }
+  }
+  if (excedente) { filas.set('77|FU043', excedente); }
   const total = [...filas.values()].reduce((a, b) => a + b, 0n);
   if (total !== BigInt(m.recaudo)) { ajustar(69, BigInt(m.recaudo) - total); }
   return filas;
@@ -165,9 +184,18 @@ function libroPresupuesto(nombre, filas) {
   });
 }
 
+function libroAcumulado(nombre, m) {
+  return escribir(nombre, libro => {
+    const hoja = libro.addWorksheet('Acumulado');
+    hoja.addRow(['codigo_entidad', 'entidad', 'acumulado']).font = { bold: true };
+    for (const [codigo, v] of m.acumulado) { hoja.addRow([codigo, NOMBRES[codigo], pesos(v)]); }
+    [18, 45, 20].forEach((ancho, i) => { hoja.getColumn(i + 1).width = ancho; });
+  });
+}
+
 const filasMme = (m, cambios = {}) => [...m.mme[56].keys()].map(e => {
   const v = id => pesos((m.mme[id].get(e) ?? 0) + (cambios[`${id}|${e}`] ?? 0));
-  return [e, v(56), v(57), 0, v(115), v(116)];
+  return [e, v(56), v(57), pesos(m.descuentos[e] ?? 0), v(115), v(116)];
 });
 
 /** ANH y ANM se reparten lo que reporta el MME, incluidos los no aforados. */
@@ -221,13 +249,16 @@ async function main() {
   fs.mkdirSync(SALIDA, { recursive: true });
   const agosto = mes({ anh: 70_000_000_025, anm: 30_000_000_012, noAforado20: 350_000_000, noAforado5: 90_000_000, directas: DIRECTAS, semilla: 3 });
   // Septiembre: menos recaudo y sin Tauramena en las Directas.
-  const septiembre = mes({ anh: 61_234_567_890, anm: 27_000_000_033, noAforado20: 0, noAforado5: 0, directas: DIRECTAS.filter(e => e !== '85410'), semilla: 21 });
+  const septiembre = mes({ anh: 61_234_567_890, anm: 27_000_000_033, noAforado20: 0, noAforado5: 0, directas: DIRECTAS.filter(e => e !== '85410'), semilla: 21,
+    // Abejorral recibe $100.000 y Albania agotó su presupuesto; Cesar tiene un descuento.
+    saldos: { '05002': 10_000_000, 44035: 0 }, descuentos: { 20000: 123_456_789 } });
 
   await libroPresupuesto('presupuesto.xlsx', presupuesto);
   for (const [nombre, m] of [['agosto', agosto], ['septiembre', septiembre]]) {
     await determinaciones(`${nombre}_ANH.xlsx`, 'ANH', filasAgencia(m, 'ANH'));
     await determinaciones(`${nombre}_ANM.xlsx`, 'ANM', filasAgencia(m, 'ANM'));
     await determinaciones(`${nombre}_MME.xlsx`, 'MME', filasMme(m));
+    await libroAcumulado(`${nombre}_acumulado.xlsx`, m);
     await libroEsperado(`${nombre}_resultado_esperado.xlsx`, m);
   }
   await determinaciones('agosto_FUNFIS.xlsx', 'FUNFIS', [['05001', 1_000_000, 0], ['05002', 0, 2_000_000]]);

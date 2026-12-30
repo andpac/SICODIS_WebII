@@ -1,0 +1,68 @@
+<section class="paso-determinaciones" aria-label="Acumulado de Funcionamiento">
+
+  <header class="paso-header">
+    <div class="paso-titulo">
+      <i class="pi pi-table" aria-hidden="true"></i>
+      <div>
+        <h3>Acumulado de Funcionamiento</h3>
+        <p class="paso-subtitulo">
+          Lo distribuido en el bienio hasta el mes anterior. Limita a cada entidad al saldo de su presupuesto; el excedente pasa a «Recursos por distribuir» (FU043).
+        </p>
+      </div>
+    </div>
+
+    <button pButton type="button" label="Descargar plantilla" icon="pi pi-download"
+            class="p-button-secondary p-button-sm" (click)="descargarPlantilla()"></button>
+  </header>
+
+  <div class="bloque cargue-activo" *ngIf="acumulado as p">
+    <div class="archivo-linea">
+      <i class="pi pi-file-excel" aria-hidden="true"></i>
+      <span class="archivo-nombre">{{ p.nombreArchivo }}</span>
+      <span class="archivo-meta">cargado el {{ p.fechaCargue | date:'dd/MM/yyyy HH:mm' }} por {{ p.usuarioCargue }}</span>
+    </div>
+    <dl class="totales">
+      <div><dt>Registros</dt><dd>{{ p.filas.length | numberFormat }}</dd></div>
+      <div class="destacado"><dt>Total</dt><dd>{{ total | numberFormat }}</dd></div>
+    </dl>
+  </div>
+
+  <div class="bloque sin-cargue" *ngIf="!acumulado && !cargando">
+    <i class="pi pi-info-circle" aria-hidden="true"></i>
+    <span>Sin este archivo la IAC se calcula, pero no se verifica el tope y el XML del SPGR queda como borrador.</span>
+  </div>
+
+  <div class="bloque cargue-nuevo" *ngIf="!soloLectura">
+    <div class="bloque-header">
+      <h4>{{ acumulado ? 'Reemplazar acumulado' : 'Cargar acumulado' }}</h4>
+    </div>
+
+    <div class="selector">
+      <app-selector-archivo label="Seleccionar archivo…" styleClass="p-button-primary p-button-sm"
+                            accept=".xlsx" [extensiones]="['xlsx']" [disabled]="procesando"
+                            ariaLabel="Seleccionar archivo del acumulado de Funcionamiento"
+                            (archivoSeleccionado)="onArchivoSeleccionado($event)"
+                            (archivoRechazado)="error($event)">
+      </app-selector-archivo>
+      <span class="selector-ayuda">
+        <i class="pi pi-info-circle" aria-hidden="true"></i>
+        Es propio de esta IAC. Al reemplazarlo, hay que volver a calcular.
+      </span>
+    </div>
+
+    <div class="estado-validando" *ngIf="procesando" aria-live="polite">
+      <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Validando el acumulado…
+    </div>
+
+    <div class="resultado resultado-error" *ngIf="errores.length" role="alert">
+      <div class="resultado-header">
+        <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+        <span class="resultado-titulo">El archivo tiene errores y no se cargó</span>
+        <span class="resultado-archivo">{{ archivoConErrores }}</span>
+      </div>
+      <ul class="hallazgos">
+        <li *ngFor="let e of errores">{{ e }}</li>
+      </ul>
+    </div>
+  </div>
+</section>

@@ -138,6 +138,21 @@ export interface PresupuestoIac {
   filas: FilaPresupuestoIac[];
 }
 
+export interface FilaAcumuladoIac {
+  codigoEntidad: string;
+  entidad: string;
+  /** Decimal exacto como texto. */
+  valor: string;
+}
+
+/** Funcionamiento distribuido en el bienio hasta el mes anterior. Es propio de cada IAC. */
+export interface AcumuladoFuncionamientoIac {
+  nombreArchivo: string;
+  fechaCargue: string;
+  usuarioCargue: string;
+  filas: FilaAcumuladoIac[];
+}
+
 // ===================== Paso MHCP =====================
 
 export interface InsumoMhcp {
@@ -318,6 +333,15 @@ export interface AjusteCalculoIac {
   diferencia: string;
 }
 
+/** Tope de Funcionamiento: cada entidad recibe a lo sumo el saldo de su presupuesto. */
+export interface TopeFuncionamientoIac {
+  /** Total que pasa a «Recursos por distribuir» (FU043). */
+  excedente: string;
+  entidades: { codigoEntidad: string; entidad: string; calculado: string; saldo: string }[];
+  /** Entidades con Funcionamiento que no venían en el acumulado. */
+  sinAcumulado: string[];
+}
+
 /** Salida del motor local (`motor-sgr/iac.ts`), lista para mostrar y guardar. */
 export interface CalculoMotorIac {
   recaudo: string;
@@ -327,6 +351,8 @@ export interface CalculoMotorIac {
   detalle: DetalleCalculoIac[];
   ajustes: AjusteCalculoIac[];
   hallazgos: HallazgoCalculoIac[];
+  /** Ausente si se calculó sin el acumulado de Funcionamiento. */
+  topeFuncionamiento?: TopeFuncionamientoIac;
 }
 
 // ===================== Reporte de variaciones =====================

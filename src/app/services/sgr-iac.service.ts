@@ -3,6 +3,7 @@ import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable, delay, of, throwError } from 'rxjs';
 
 import {
+  AcumuladoFuncionamientoIac,
   ArchivoIacCalculada,
   AvanceIac,
   CargueDeterminaciones,
@@ -40,6 +41,7 @@ interface EstadoGuardado {
   resultados: Map<number, ResultadoCalculoIac>;
   logs: Map<number, string>;
   presupuestos: Map<number, PresupuestoIac>;
+  acumulados: Map<number, AcumuladoFuncionamientoIac>;
   secuenciaIac: number;
   secuenciaArchivo: number;
 }
@@ -101,6 +103,7 @@ export class SgrIacService {
   private resultados = new Map<number, ResultadoCalculoIac>();
   private logs = new Map<number, string>();                        // idArchivo → log de validación
   private presupuestos = new Map<number, PresupuestoIac>();        // idVigencia → presupuesto del bienio
+  private acumulados = new Map<number, AcumuladoFuncionamientoIac>();   // idIac → acumulado de Funcionamiento
   private secuenciaIac = 0;
   private secuenciaArchivo = 0;
 
@@ -142,7 +145,7 @@ export class SgrIacService {
       .then(() => guardarEstado<EstadoGuardado>({
         iacs: this.iacs, insumosMhcp: this.insumosMhcp, cargues: this.cargues,
         funFisAplica: this.funFisAplica, resultados: this.resultados, logs: this.logs,
-        presupuestos: this.presupuestos,
+        presupuestos: this.presupuestos, acumulados: this.acumulados,
         secuenciaIac: this.secuenciaIac, secuenciaArchivo: this.secuenciaArchivo,
       }))
       .then(() => this.errorPersistencia.set(false))
@@ -288,6 +291,21 @@ export class SgrIacService {
       .forEach(i => this.invalidarCalculo(i.id));
     this.persistir();
     return this.simular({ ok: true, mensaje: `El presupuesto ${presupuesto.bienio} se cargó correctamente.` });
+  }
+
+  /** Funcionamiento distribuido en el bienio antes de esta IAC. */
+  getAcumulado(idIac: number): Observable<AcumuladoFuncionamientoIac | null> {
+    return this.simular(this.acumulados.get(idIac) ?? null);
+  }
+
+  guardarAcumulado(idIac: number, acumulado: AcumuladoFuncionamientoIac): Observable<RespuestaIac> {
+    if (this.resultados.get(idIac)?.enviadaAValidacion) {
+      return this.simular({ ok: false, mensaje: 'La IAC ya fue enviada a validación y no admite cambios.' });
+    }
+    this.acumulados.set(idIac, acumulado);
+    this.invalidarCalculo(idIac);
+    this.persistir();
+    return this.simular({ ok: true, mensaje: 'El acumulado de Funcionamiento se cargó correctamente.' });
   }
 
   // ===================== Paso MHCP =====================
@@ -506,6 +524,7 @@ export class SgrIacService {
       resultado = construirResultadoIac(idIac, {
         mhcp: this.insumosMhcp.get(idIac)!, anh, anm, mme,
         presupuesto: this.presupuestoDe(idIac)!,
+        acumulado: this.acumulados.get(idIac),
         conFunFis: !!this.cargueActivo(idIac, 'FUNFIS'),
       });
     } catch (error) {

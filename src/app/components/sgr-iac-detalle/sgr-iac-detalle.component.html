@@ -127,6 +127,9 @@
                             [idVigencia]="cabecera.idVigencia" [bienio]="cabecera.bienio"
                             [soloLectura]="soloLectura"
                             (cambio)="onCambioPaso()"></app-paso-presupuesto>
+      <app-paso-acumulado *ngIf="enPresupuesto" class="paso-complementario"
+                          [idIac]="idIac" [idVigencia]="cabecera.idVigencia" [soloLectura]="soloLectura"
+                          (cambio)="onCambioPaso()"></app-paso-acumulado>
 
       <!-- El *ngFor crea un paso nuevo por participante; con *ngIf, ANM mostraría los datos de ANH. -->
       <ng-container *ngFor="let activo of participanteActivo ? [participanteActivo] : []">
